@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Grand Line</string>
+    <string name="default_web_client_id">COLE_SEU_ID_AQUI</string>
 </resources>
