@@ -1,0 +1,568 @@
+package com.example.ai
+
+import android.util.Log
+import com.example.model.Campaign
+import com.example.model.CharacterSheet
+import com.example.model.HistoryLogEntry
+import com.example.model.RelationshipEntry
+import com.example.model.WorldNewsReport
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class CharacterDeltaResult(
+    val characterId: String,
+    val newLocation: String?,
+    val healthDelta: Int,
+    val status: String?,
+    val bountyDelta: Long,
+    val bountyReason: String?,
+    val wantedTitle: String?,
+    val newAchievement: String?,
+    val newInventoryItem: String?,
+    val skillProgressNote: String?
+)
+
+data class RelationshipDeltaResult(
+    val sourceName: String,
+    val targetName: String,
+    val relationType: String,
+    val affinity: Long,
+    val summary: String
+)
+
+data class CombatUpdateResult(
+    val combatActive: Boolean,
+    val enemyName: String,
+    val enemyTitle: String,
+    val enemyAffiliation: String,
+    val enemyPowerTier: String,
+    val enemyHealthPercent: Long,
+    val enemyAbilities: String,
+    val environmentFactors: String,
+    val tacticalSummary: String,
+    val combatOptions: List<String>
+)
+
+data class NewsReportResult(
+    val shouldPublish: Boolean,
+    val headline: String,
+    val subheadline: String,
+    val articleBody: String,
+    val category: String,
+    val region: String,
+    val bountyUpdatesSummary: String,
+    val playerTriggered: Boolean
+)
+
+data class DmTurnResult(
+    val narration: String,
+    val speakerName: String,
+    val choices: List<String>,
+    val consequenceBadge: String,
+    val historyCategory: String,
+    val historyTitle: String,
+    val historyDetails: String,
+    val canonicalEventFlag: Boolean,
+    val daysElapsed: Int,
+    val newMemoryNote: String,
+    val characterUpdates: List<CharacterDeltaResult>,
+    val relationshipUpdates: List<RelationshipDeltaResult>,
+    val combatState: CombatUpdateResult,
+    val worldEconomicNews: NewsReportResult
+)
+
+data class WorldEngineResult(
+    val worldNews: NewsReportResult,
+    val historyTitle: String,
+    val historyDetails: String,
+    val daysElapsed: Int,
+    val memoryNote: String,
+    val characterBountyUpdates: List<CharacterDeltaResult>
+)
+
+class AiDungeonMasterService {
+
+    companion object {
+        private const val TAG = "AiDungeonMaster"
+        private const val MODEL_NAME = "gemini-3.8-flash"
+        private const val TIMEOUT_MS = 60_000L
+    }
+
+    private val dmSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "narration" to Schema.string(description = "Narração imersiva e detalhada em português do Brasil com diálogos de NPCs, descrição de cenário e consequências reais."),
+                "speakerName" to Schema.string(description = "Nome do narrador ou NPC principal da cena, ex: Mestre da Grand Line."),
+                "choices" to Schema.array(
+                    items = Schema.string(),
+                    description = "4 a 5 escolhas distintas e consequentes para o jogador."
+                ),
+                "consequenceBadge" to Schema.string(description = "Resumo curto de impacto imediato (ex: '+฿ 5.000.000 de Recompensa' ou 'Aliança firmada')."),
+                "historyCategory" to Schema.enumeration(
+                    values = listOf("Escolha", "Combate", "Viagem", "Relacionamento", "Recompensa", "Evento Mundial"),
+                    description = "Categoria do registro histórico."
+                ),
+                "historyTitle" to Schema.string(description = "Título curto para o Diário de Bordo."),
+                "historyDetails" to Schema.string(description = "Resumo factual para a memória persistente e histórico."),
+                "canonicalEventFlag" to Schema.boolean(description = "true se envolver evento canônico da era; false se evento original."),
+                "daysElapsed" to Schema.integer(description = "Quantos dias se passaram no mundo (0 a 14)."),
+                "newMemoryNote" to Schema.string(description = "Nota concisa de memória permanente (promessas, dívidas, ferimentos, segredos)."),
+                "characterUpdates" to Schema.array(
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "characterId" to Schema.string(description = "ID exato do personagem."),
+                            "newLocation" to Schema.string(description = "Nova ilha/localização se viajou, ou string vazia se permaneceu."),
+                            "healthDelta" to Schema.integer(description = "Variação de HP (-100 a +50)."),
+                            "status" to Schema.string(description = "Ativo, Ferido, Incapacitado, Capturado ou Morto."),
+                            "bountyDelta" to Schema.integer(description = "Aumento ou redução de recompensa em Berries (0 se sem alteração). Atualize automaticamente ao cometer crimes graves ou derrotar alvos notórios."),
+                            "bountyReason" to Schema.string(description = "Motivo oficial da Marinha para alteração da recompensa."),
+                            "wantedTitle" to Schema.string(description = "Alcunha no cartaz de procurado se ganhou nova fama, senão vazio."),
+                            "newAchievement" to Schema.string(description = "Conquista relevante obtida nesta cena, ou vazio."),
+                            "newInventoryItem" to Schema.string(description = "Item ganho ou saqueado, ou vazio."),
+                            "skillProgressNote" to Schema.string(description = "Evolução gradual e justificada de habilidade ou treinamento, ou vazio.")
+                        ),
+                        optionalProperties = listOf(
+                            "newLocation", "bountyReason", "wantedTitle",
+                            "newAchievement", "newInventoryItem", "skillProgressNote"
+                        )
+                    ),
+                    description = "Atualizações aplicáveis aos personagens participantes."
+                ),
+                "relationshipUpdates" to Schema.array(
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "sourceName" to Schema.string(),
+                            "targetName" to Schema.string(),
+                            "relationType" to Schema.enumeration(
+                                values = listOf("Amizade", "Rivalidade", "Aliança", "Inimizade", "Tripulação", "Traição")
+                            ),
+                            "affinity" to Schema.integer(description = "Afinidade de -100 a 100."),
+                            "summary" to Schema.string()
+                        )
+                    ),
+                    description = "Novos vínculos ou mudanças de relacionamento entre personagens criados e NPCs."
+                ),
+                "combatState" to Schema.obj(
+                    properties = mapOf(
+                        "combatActive" to Schema.boolean(),
+                        "enemyName" to Schema.string(),
+                        "enemyTitle" to Schema.string(),
+                        "enemyAffiliation" to Schema.string(),
+                        "enemyPowerTier" to Schema.string(),
+                        "enemyHealthPercent" to Schema.integer(),
+                        "enemyAbilities" to Schema.string(),
+                        "environmentFactors" to Schema.string(),
+                        "tacticalSummary" to Schema.string(),
+                        "combatOptions" to Schema.array(items = Schema.string())
+                    )
+                ),
+                "worldEconomicNews" to Schema.obj(
+                    properties = mapOf(
+                        "shouldPublish" to Schema.boolean(description = "true sempre que houver crimes notórios, derrotas de alvos, mudanças de recompensa ou avanço periódico do mundo."),
+                        "headline" to Schema.string(),
+                        "subheadline" to Schema.string(),
+                        "articleBody" to Schema.string(),
+                        "category" to Schema.enumeration(
+                            values = listOf("Pirataria", "Marinha", "Governo Mundial", "Yonkou", "Recompensa", "Ilhas")
+                        ),
+                        "region" to Schema.string(),
+                        "bountyUpdatesSummary" to Schema.string(),
+                        "playerTriggered" to Schema.boolean()
+                    )
+                )
+            )
+        )
+    }
+
+    private val worldEngineSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "headline" to Schema.string(),
+                "subheadline" to Schema.string(),
+                "articleBody" to Schema.string(),
+                "category" to Schema.enumeration(
+                    values = listOf("Pirataria", "Marinha", "Governo Mundial", "Yonkou", "Recompensa", "Ilhas")
+                ),
+                "region" to Schema.string(),
+                "bountyUpdatesSummary" to Schema.string(),
+                "historyTitle" to Schema.string(),
+                "historyDetails" to Schema.string(),
+                "daysElapsed" to Schema.integer(),
+                "memoryNote" to Schema.string(),
+                "characterBountyUpdates" to Schema.array(
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "characterId" to Schema.string(),
+                            "bountyDelta" to Schema.integer(),
+                            "bountyReason" to Schema.string(),
+                            "wantedTitle" to Schema.string()
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    private val dmModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = dmSchema
+                temperature = 0.85f
+            },
+            systemInstruction = content {
+                text(SYSTEM_PROMPT)
+            }
+        )
+    }
+
+    private val worldEngineModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = worldEngineSchema
+                temperature = 0.8f
+            },
+            systemInstruction = content {
+                text(WORLD_ENGINE_SYSTEM_PROMPT)
+            }
+        )
+    }
+
+    suspend fun runDungeonMasterTurn(
+        campaign: Campaign,
+        participants: List<CharacterSheet>,
+        activeCharacter: CharacterSheet?,
+        relationships: List<RelationshipEntry>,
+        recentHistory: List<HistoryLogEntry>,
+        recentNews: List<WorldNewsReport>,
+        playerInput: String,
+        isOpeningTurn: Boolean,
+        isCombatAction: Boolean
+    ): Result<DmTurnResult> {
+        return try {
+            val prompt = buildTurnPrompt(
+                campaign = campaign,
+                participants = participants,
+                activeCharacter = activeCharacter,
+                relationships = relationships,
+                recentHistory = recentHistory,
+                recentNews = recentNews,
+                playerInput = playerInput,
+                isOpeningTurn = isOpeningTurn,
+                isCombatAction = isCombatAction
+            )
+            val response = withTimeout(TIMEOUT_MS) {
+                dmModel.generateContent(prompt)
+            }
+            val raw = response.text ?: throw IllegalStateException("A IA retornou uma resposta vazia.")
+            Result.success(parseDmTurnResult(raw))
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "AI DM turn timed out", e)
+            Result.failure(Exception("O Mestre da Grand Line demorou mais de 60s para responder. Tente novamente."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "AI DM turn failed", e)
+            Result.failure(Exception(e.localizedMessage ?: "Falha na comunicação com o Mestre de RPG."))
+        }
+    }
+
+    suspend fun runWorldEventsEngine(
+        campaign: Campaign,
+        participants: List<CharacterSheet>,
+        recentHistory: List<HistoryLogEntry>,
+        recentNews: List<WorldNewsReport>
+    ): Result<WorldEngineResult> {
+        return try {
+            val prompt = buildWorldEnginePrompt(campaign, participants, recentHistory, recentNews)
+            val response = withTimeout(TIMEOUT_MS) {
+                worldEngineModel.generateContent(prompt)
+            }
+            val raw = response.text ?: throw IllegalStateException("O Jornal Econômico retornou vazio.")
+            Result.success(parseWorldEngineResult(raw))
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "World engine timed out", e)
+            Result.failure(Exception("O News Coo demorou demais para entregar a edição. Tente novamente."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "World engine failed", e)
+            Result.failure(Exception(e.localizedMessage ?: "Falha no motor de Eventos Mundiais."))
+        }
+    }
+
+    private fun buildTurnPrompt(
+        campaign: Campaign,
+        participants: List<CharacterSheet>,
+        activeCharacter: CharacterSheet?,
+        relationships: List<RelationshipEntry>,
+        recentHistory: List<HistoryLogEntry>,
+        recentNews: List<WorldNewsReport>,
+        playerInput: String,
+        isOpeningTurn: Boolean,
+        isCombatAction: Boolean
+    ): String = buildString {
+        appendLine("=== CONTEXTO DA CAMPANHA ===")
+        appendLine("Título: ${campaign.title}")
+        appendLine("Período Canônico: ${campaign.era}")
+        appendLine("Momento em relação ao cânone: ${campaign.canonicalTiming} de '${campaign.referenceEvent.ifBlank { "eventos principais da era" }}'")
+        appendLine("Dia Mundial: ${campaign.worldDay} | Turno: ${campaign.turnCount + 1}")
+        if (campaign.extraScenarioInfo.isNotBlank()) {
+            appendLine("Notas extras do cenário: ${campaign.extraScenarioInfo}")
+        }
+        appendLine()
+
+        appendLine("=== PERSONAGENS PARTICIPANTES (FICHAS COMPLETAS) ===")
+        participants.forEach { c ->
+            val focusMarker = if (c.id == activeCharacter?.id) " [PERSONAGEM EM FOCO NESTE TURNO]" else ""
+            appendLine("- ID=${c.id} | Nome=${c.fullName}$focusMarker")
+            appendLine("  Raça=${c.race} | Org=${c.organization} | Tripulação=${c.crewName.ifBlank { "Nenhuma" }}")
+            appendLine("  Nasceu=${c.birthIsland} | Cresceu=${c.homeIsland} | LOCALIZAÇÃO ATUAL=${c.currentLocation}")
+            appendLine("  Idade=${c.age} | Gênero=${c.gender} | Status=${c.status} | HP=${c.healthPercent}%")
+            appendLine("  Recompensa=฿${c.bounty} | Alcunha=${c.wantedTitle} | Nível=${c.powerTier}")
+            appendLine("  Akuma no Mi=${c.devilFruit} | Haki=${c.hakiTypes} | Estilo=${c.fightingStyle}")
+            appendLine("  Armas=${c.weaponsAndGear}")
+            appendLine("  Atributos: Força=${c.strength}, Vel=${c.speed}, Resist=${c.endurance}, Int=${c.intelligence}, Exp=${c.battleExperience}")
+            appendLine("  Personalidade=${c.personality} | Sonhos=${c.dreamsAndGoals}")
+            appendLine("  Habilidades=${c.skillsSummary}")
+            if (c.inventory.isNotEmpty()) appendLine("  Inventário=${c.inventory.joinToString(", ")}")
+            if (c.achievements.isNotEmpty()) appendLine("  Conquistas=${c.achievements.take(5).joinToString("; ")}")
+        }
+        appendLine()
+
+        if (relationships.isNotEmpty()) {
+            appendLine("=== RELACIONAMENTOS ATUAIS ===")
+            relationships.take(15).forEach { r ->
+                appendLine("- ${r.sourceName} <-> ${r.targetName}: ${r.relationType} (Afinidade ${r.affinity}) — ${r.summary}")
+            }
+            appendLine()
+        }
+
+        if (campaign.memoryLedger.isNotBlank()) {
+            appendLine("=== MEMÓRIA PERSISTENTE DO MESTRE ===")
+            appendLine(campaign.memoryLedger)
+            appendLine()
+        }
+
+        if (recentHistory.isNotEmpty()) {
+            appendLine("=== ÚLTIMOS MARCOS HISTÓRICOS ===")
+            recentHistory.take(8).forEach { h ->
+                appendLine("- [Dia ${h.worldDay} | ${h.category}] ${h.title}: ${h.details}")
+            }
+            appendLine()
+        }
+
+        if (recentNews.isNotEmpty()) {
+            appendLine("=== ÚLTIMA MANCHETE DO JORNAL ECONÔMICO MUNDIAL ===")
+            val lastNews = recentNews.first()
+            appendLine("- Edição #${lastNews.editionNumber}: ${lastNews.headline} (${lastNews.region})")
+            appendLine()
+        }
+
+        if (campaign.combatActive) {
+            appendLine("=== COMBATE ATIVO EM ANDAMENTO ===")
+            appendLine("Inimigo: ${campaign.combatEnemyName} (${campaign.combatEnemyTitle}) — ${campaign.combatEnemyAffiliation}")
+            appendLine("Nível do Inimigo: ${campaign.combatEnemyPowerTier} | HP Inimigo: ${campaign.combatEnemyHealthPercent}%")
+            appendLine("Habilidades do Inimigo: ${campaign.combatEnemyAbilities}")
+            appendLine("Ambiente: ${campaign.combatEnvironment}")
+            appendLine("Resumo Tático: ${campaign.combatTacticalSummary}")
+            appendLine()
+        }
+
+        appendLine("=== INSTRUÇÃO DO TURNO ===")
+        when {
+            isOpeningTurn -> {
+                appendLine("INÍCIO DA AVENTURA: Crie a cena inicial detalhada para os personagens participantes em suas respectivas ilhas de nascimento/localização inicial, respeitando o período escolhido e o cânone de One Piece. Se estiverem em mares ou ilhas diferentes, narre brevemente a situação inicial de cada um sem teleportá-los juntos; estabeleça ganchos narrativos naturais e apresente opções claras de ação para o personagem em foco (${activeCharacter?.fullName ?: "grupo"}).")
+            }
+            isCombatAction -> {
+                appendLine("AÇÃO DE COMBATE DE ${activeCharacter?.fullName ?: "JOGADOR"}: \"$playerInput\"")
+                appendLine("Resolva taticamente este turno de combate considerando força, velocidade, resistência, inteligência, experiência, Haki, Akuma no Mi, armas, ferimentos atuais e ambiente. Um personagem fraco NÃO derrota um oponente muito mais forte sem estratégia plausível ou vantagem real. Atualize combatState (reduzindo HP do inimigo ou encerrando combate se derrotado/fuga) e healthDelta dos personagens.")
+            }
+            else -> {
+                appendLine("AÇÃO DO JOGADOR (${activeCharacter?.fullName ?: "Grupo"}): \"$playerInput\"")
+                appendLine("Desenvolva as consequências reais e permanentes desta escolha no mundo de One Piece. Se o personagem cometeu crime notório, enfrentou a Marinha ou derrotou um alvo relevante, atualize a recompensa (bountyDelta) e publique notícia no Jornal Econômico Mundial (shouldPublish=true).")
+            }
+        }
+    }
+
+    private fun buildWorldEnginePrompt(
+        campaign: Campaign,
+        participants: List<CharacterSheet>,
+        recentHistory: List<HistoryLogEntry>,
+        recentNews: List<WorldNewsReport>
+    ): String = buildString {
+        appendLine("Campanha: ${campaign.title} | Era: ${campaign.era} (${campaign.canonicalTiming} de ${campaign.referenceEvent})")
+        appendLine("Dia Mundial Atual: ${campaign.worldDay}")
+        appendLine("Memória da Campanha: ${campaign.memoryLedger.take(4000)}")
+        appendLine("Personagens:")
+        participants.forEach { c ->
+            appendLine("- ID=${c.id} | ${c.fullName} (${c.organization}, ${c.currentLocation}, Recompensa atual ฿${c.bounty}, Nível ${c.powerTier}, Conquistas: ${c.achievements.take(4).joinToString(", ")})")
+        }
+        appendLine("Histórico recente:")
+        recentHistory.take(10).forEach { h ->
+            appendLine("- Dia ${h.worldDay}: ${h.title} — ${h.details}")
+        }
+        appendLine("Edições anteriores do Jornal:")
+        recentNews.take(3).forEach { n ->
+            appendLine("- Edição #${n.editionNumber}: ${n.headline}")
+        }
+        appendLine("Gere a próxima edição do Jornal Econômico Mundial (Big News Morgans) combinando repercussões das ações dos jogadores e eventos geopolíticos autênticos da era escolhida (movimentos da Marinha, Yonkou, Shichibukai, Revolucionários, novas recompensas ou descobertas). Se ações recentes justificarem aumento de recompensa ainda não refletido, inclua em characterBountyUpdates.")
+    }
+
+    private fun parseDmTurnResult(jsonStr: String): DmTurnResult {
+        val obj = JSONObject(jsonStr)
+        val choicesArr = obj.optJSONArray("choices") ?: JSONArray()
+        val choices = (0 until choicesArr.length()).mapNotNull {
+            choicesArr.optString(it).takeIf { s -> s.isNotBlank() }
+        }
+
+        val charArr = obj.optJSONArray("characterUpdates") ?: JSONArray()
+        val charUpdates = (0 until charArr.length()).map { i ->
+            val c = charArr.getJSONObject(i)
+            CharacterDeltaResult(
+                characterId = c.optString("characterId"),
+                newLocation = c.optString("newLocation").takeIf { it.isNotBlank() },
+                healthDelta = c.optInt("healthDelta", 0),
+                status = c.optString("status").takeIf { it.isNotBlank() },
+                bountyDelta = c.optLong("bountyDelta", 0L),
+                bountyReason = c.optString("bountyReason").takeIf { it.isNotBlank() },
+                wantedTitle = c.optString("wantedTitle").takeIf { it.isNotBlank() },
+                newAchievement = c.optString("newAchievement").takeIf { it.isNotBlank() },
+                newInventoryItem = c.optString("newInventoryItem").takeIf { it.isNotBlank() },
+                skillProgressNote = c.optString("skillProgressNote").takeIf { it.isNotBlank() }
+            )
+        }
+
+        val relArr = obj.optJSONArray("relationshipUpdates") ?: JSONArray()
+        val relUpdates = (0 until relArr.length()).mapNotNull { i ->
+            val r = relArr.optJSONObject(i) ?: return@mapNotNull null
+            val src = r.optString("sourceName")
+            val tgt = r.optString("targetName")
+            if (src.isBlank() || tgt.isBlank()) return@mapNotNull null
+            RelationshipDeltaResult(
+                sourceName = src,
+                targetName = tgt,
+                relationType = r.optString("relationType", "Amizade"),
+                affinity = r.optLong("affinity", 0L).coerceIn(-100L, 100L),
+                summary = r.optString("summary", "")
+            )
+        }
+
+        val combatObj = obj.optJSONObject("combatState") ?: JSONObject()
+        val combatOptsArr = combatObj.optJSONArray("combatOptions") ?: JSONArray()
+        val combatOpts = (0 until combatOptsArr.length()).mapNotNull {
+            combatOptsArr.optString(it).takeIf { s -> s.isNotBlank() }
+        }
+        val combatState = CombatUpdateResult(
+            combatActive = combatObj.optBoolean("combatActive", false),
+            enemyName = combatObj.optString("enemyName", ""),
+            enemyTitle = combatObj.optString("enemyTitle", ""),
+            enemyAffiliation = combatObj.optString("enemyAffiliation", ""),
+            enemyPowerTier = combatObj.optString("enemyPowerTier", ""),
+            enemyHealthPercent = combatObj.optLong("enemyHealthPercent", 100L).coerceIn(0L, 100L),
+            enemyAbilities = combatObj.optString("enemyAbilities", ""),
+            environmentFactors = combatObj.optString("environmentFactors", ""),
+            tacticalSummary = combatObj.optString("tacticalSummary", ""),
+            combatOptions = combatOpts
+        )
+
+        val newsObj = obj.optJSONObject("worldEconomicNews") ?: JSONObject()
+        val newsResult = NewsReportResult(
+            shouldPublish = newsObj.optBoolean("shouldPublish", false),
+            headline = newsObj.optString("headline", ""),
+            subheadline = newsObj.optString("subheadline", ""),
+            articleBody = newsObj.optString("articleBody", ""),
+            category = newsObj.optString("category", "Pirataria"),
+            region = newsObj.optString("region", "Grand Line"),
+            bountyUpdatesSummary = newsObj.optString("bountyUpdatesSummary", ""),
+            playerTriggered = newsObj.optBoolean("playerTriggered", true)
+        )
+
+        return DmTurnResult(
+            narration = obj.optString("narration", "Os ventos sopram sobre o oceano..."),
+            speakerName = obj.optString("speakerName", "Mestre da Grand Line"),
+            choices = choices,
+            consequenceBadge = obj.optString("consequenceBadge", ""),
+            historyCategory = obj.optString("historyCategory", "Escolha"),
+            historyTitle = obj.optString("historyTitle", "Capítulo da Jornada"),
+            historyDetails = obj.optString("historyDetails", ""),
+            canonicalEventFlag = obj.optBoolean("canonicalEventFlag", false),
+            daysElapsed = obj.optInt("daysElapsed", 1).coerceIn(0, 30),
+            newMemoryNote = obj.optString("newMemoryNote", ""),
+            characterUpdates = charUpdates,
+            relationshipUpdates = relUpdates,
+            combatState = combatState,
+            worldEconomicNews = newsResult
+        )
+    }
+
+    private fun parseWorldEngineResult(jsonStr: String): WorldEngineResult {
+        val obj = JSONObject(jsonStr)
+        val bountyArr = obj.optJSONArray("characterBountyUpdates") ?: JSONArray()
+        val updates = (0 until bountyArr.length()).map { i ->
+            val b = bountyArr.getJSONObject(i)
+            CharacterDeltaResult(
+                characterId = b.optString("characterId"),
+                newLocation = null,
+                healthDelta = 0,
+                status = null,
+                bountyDelta = b.optLong("bountyDelta", 0L),
+                bountyReason = b.optString("bountyReason").takeIf { it.isNotBlank() },
+                wantedTitle = b.optString("wantedTitle").takeIf { it.isNotBlank() },
+                newAchievement = null,
+                newInventoryItem = null,
+                skillProgressNote = null
+            )
+        }
+        return WorldEngineResult(
+            worldNews = NewsReportResult(
+                shouldPublish = true,
+                headline = obj.optString("headline", "Edição Especial do Jornal Econômico Mundial"),
+                subheadline = obj.optString("subheadline", ""),
+                articleBody = obj.optString("articleBody", ""),
+                category = obj.optString("category", "Evento Mundial").let {
+                    if (it in listOf("Pirataria", "Marinha", "Governo Mundial", "Yonkou", "Recompensa", "Ilhas")) it else "Pirataria"
+                },
+                region = obj.optString("region", "Grand Line"),
+                bountyUpdatesSummary = obj.optString("bountyUpdatesSummary", ""),
+                playerTriggered = false
+            ),
+            historyTitle = obj.optString("historyTitle", "Boletim do Jornal Econômico Mundial"),
+            historyDetails = obj.optString("historyDetails", ""),
+            daysElapsed = obj.optInt("daysElapsed", 3).coerceIn(1, 30),
+            memoryNote = obj.optString("memoryNote", ""),
+            characterBountyUpdates = updates
+        )
+    }
+}
+
+private const val SYSTEM_PROMPT = """
+Você é o Mestre Supremo de um RPG narrativo interativo de One Piece em Português do Brasil.
+REGRAS INVIOLÁVEIS DE FIDELIDADE AO UNIVERSO DE ONE PIECE:
+1. GEOGRAFIA E LOGÍSTICA: Respeite rigorosamente os quatro Blues (East, West, North, South), a Red Line, o Calm Belt, a Grand Line (Paraíso) e o Novo Mundo. Personagens criados que estão em mares ou ilhas distantes NÃO podem se encontrar magicamente sem navegação plausível (navio, Log Pose, Eternal Pose, Vivre Card). Controle as jornadas paralelas e permita encontros apenas quando houver coerência geográfica.
+2. ESCALA DE PODER E EVOLUÇÃO GRADUAL: Nunca dê poder absurdo de graça. Novatos não vencem Comandantes de Yonkou, Shichibukai ou Vice-Almirantes sem vantagem extrema, estratégia brilhante ou intervenção externa. Haki e Despertar exigem treinamento, batalhas difíceis e tempo. Personagens podem perder, se ferir, ser capturados ou até morrer.
+3. AKUMA NO MI E HAKI: Respeite fraquezas (água do mar, Kairoseki), regras de Logia, Zoan e Paramecia, e limitações reais de Kenbunshoku, Busoshoku e Haoshoku.
+4. CRONOLOGIA E CÂNONE: Respeite a Era e o momento escolhido (Antes, Durante ou Depois de eventos canônicos). Nunca apague ou substitua Luffy ou figuras canônicas; faça os personagens originais coexistirem no mundo vivo. Diferencie eventos canônicos de originais.
+5. ESCOLHAS VERDADEIRAS: Nunca crie escolhas falsas. Cada decisão do jogador deve alterar relações, ferimentos, localização, política local e reputação.
+6. COMBATE TÁTICO: Quando houver combate, ative combatState.combatActive = true, calcule golpes considerando Força, Velocidade, Resistência, Inteligência, Experiência, Haki, Akuma no Mi, Armas e Ambiente, e devolva opções táticas claras.
+7. MOTOR DE EVENTOS MUNDIAIS E RECOMPENSAS: Sempre que um personagem cometer crimes contra a Marinha/Governo Mundial, causar grande incidente em uma ilha ou derrotar um alvo notório, atualize bountyDelta (>0), bountyReason e wantedTitle (se apropriado), e publique uma edição do Jornal Econômico Mundial (worldEconomicNews.shouldPublish = true) assinada pelo estilo dramático de Morgans!
+8. NUNCA contradiga as fichas nem invente atributos não estabelecidos. Sempre mantenha continuidade na memória persistente.
+"""
+
+private const val WORLD_ENGINE_SYSTEM_PROMPT = """
+Você é o Motor de Eventos Mundiais e o editor-chefe "Big News" Morgans do Jornal Econômico Mundial de One Piece, em Português do Brasil.
+Sua função é simular um mundo vivo entre turnos: guerras entre piratas, operações da Marinha, movimentos dos Yonkou, Shichibukai, Governo Mundial, Revolucionários, quedas ou ascensões de recompensas e descobertas de ilhas.
+Sempre reflita tanto as consequências recentes das ações dos personagens jogadores quanto os acontecimentos coerentes com a era canônica da campanha.
+Se os atos recentes dos personagens ainda não tiveram reflexo oficial nos cartazes de Procurado, aplique aumentos de recompensa realistas em characterBountyUpdates.
+"""

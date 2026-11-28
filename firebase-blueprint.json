@@ -1,0 +1,181 @@
+{
+  "entities": {
+    "CharacterSheet": {
+      "title": "CharacterSheet",
+      "description": "Ficha completa e persistente de um personagem criado para o RPG de One Piece.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID do usuário autenticado." },
+        "firstName": { "type": "string", "description": "Nome do personagem." },
+        "lastName": { "type": "string", "description": "Sobrenome do personagem." },
+        "age": { "type": "string", "description": "Idade." },
+        "gender": { "type": "string", "description": "Gênero." },
+        "appearance": { "type": "string", "description": "Aparência física." },
+        "personality": { "type": "string", "description": "Personalidade." },
+        "backstory": { "type": "string", "description": "História e passado." },
+        "birthIsland": { "type": "string", "description": "Ilha onde nasceu." },
+        "homeIsland": { "type": "string", "description": "Ilha onde cresceu." },
+        "currentLocation": { "type": "string", "description": "Localização atual no mundo." },
+        "race": { "type": "string", "description": "Raça no universo de One Piece." },
+        "organization": { "type": "string", "description": "Organização (Pirata, Marinheiro, Revolucionário, etc.)." },
+        "crewName": { "type": "string", "description": "Nome da tripulação ou divisão." },
+        "devilFruit": { "type": "string", "description": "Akuma no Mi e tipo." },
+        "hakiTypes": { "type": "string", "description": "Tipos de Haki despertados." },
+        "fightingStyle": { "type": "string", "description": "Estilo de luta." },
+        "weaponsAndGear": { "type": "string", "description": "Armas e equipamentos." },
+        "bounty": { "type": "integer", "description": "Recompensa atual em Berries." },
+        "bountyReason": { "type": "string", "description": "Motivo oficial da recompensa atual." },
+        "wantedTitle": { "type": "string", "description": "Alcunha no cartaz de procurado." },
+        "powerTier": { "type": "string", "description": "Nível de poder atual." },
+        "skillsSummary": { "type": "string", "description": "Resumo de habilidades e técnicas." },
+        "strength": { "type": "integer", "description": "Atributo força física (1-100)." },
+        "speed": { "type": "integer", "description": "Atributo velocidade (1-100)." },
+        "endurance": { "type": "integer", "description": "Atributo resistência (1-100)." },
+        "intelligence": { "type": "integer", "description": "Atributo inteligência tática (1-100)." },
+        "battleExperience": { "type": "integer", "description": "Experiência em batalha (1-100)." },
+        "healthPercent": { "type": "integer", "description": "Condição física atual (0-100)." },
+        "status": { "type": "string", "description": "Estado atual (Ativo, Ferido, Incapacitado, Capturado, Morto)." },
+        "dreamsAndGoals": { "type": "string", "description": "Sonhos e objetivos." },
+        "relationshipsSummary": { "type": "string", "description": "Notas de relacionamentos." },
+        "inventory": { "type": "array", "description": "Itens do inventário." },
+        "achievements": { "type": "array", "description": "Conquistas e marcos importantes." },
+        "bountyHistory": { "type": "array", "description": "Histórico de alterações na recompensa." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp de criação (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp de atualização (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "firstName", "race", "organization", "status", "createdAt", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Campanha de RPG com período cronológico, participantes, memória persistente da IA e estado de combate.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "era": { "type": "string" },
+        "canonicalTiming": { "type": "string" },
+        "referenceEvent": { "type": "string" },
+        "extraScenarioInfo": { "type": "string" },
+        "participantIds": { "type": "array" },
+        "started": { "type": "boolean" },
+        "turnCount": { "type": "integer" },
+        "worldDay": { "type": "integer" },
+        "memoryLedger": { "type": "string" },
+        "lastSummary": { "type": "string" },
+        "combatActive": { "type": "boolean" },
+        "combatEnemyName": { "type": "string" },
+        "combatEnemyTitle": { "type": "string" },
+        "combatEnemyAffiliation": { "type": "string" },
+        "combatEnemyPowerTier": { "type": "string" },
+        "combatEnemyHealthPercent": { "type": "integer" },
+        "combatEnemyAbilities": { "type": "string" },
+        "combatEnvironment": { "type": "string" },
+        "combatTacticalSummary": { "type": "string" },
+        "combatOptions": { "type": "array" },
+        "activeChoices": { "type": "array" },
+        "activeCharacterId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "era", "canonicalTiming", "participantIds", "started", "createdAt", "updatedAt"]
+    },
+    "AdventureEntry": {
+      "title": "AdventureEntry",
+      "description": "Mensagem de narração, fala ou escolha na aventura.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "campaignId": { "type": "string" },
+        "role": { "type": "string" },
+        "speakerName": { "type": "string" },
+        "content": { "type": "string" },
+        "choices": { "type": "array" },
+        "consequenceBadge": { "type": "string" },
+        "turnNumber": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "campaignId", "role", "content", "createdAt"]
+    },
+    "RelationshipEntry": {
+      "title": "RelationshipEntry",
+      "description": "Vínculo entre personagens criados ou NPCs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "campaignId": { "type": "string" },
+        "sourceName": { "type": "string" },
+        "targetName": { "type": "string" },
+        "relationType": { "type": "string" },
+        "affinity": { "type": "integer" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "campaignId", "sourceName", "targetName", "relationType", "createdAt", "updatedAt"]
+    },
+    "HistoryLogEntry": {
+      "title": "HistoryLogEntry",
+      "description": "Registro persistente do diário de bordo da campanha.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "campaignId": { "type": "string" },
+        "turnNumber": { "type": "integer" },
+        "worldDay": { "type": "integer" },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "involvedCharacters": { "type": "array" },
+        "canonicalEvent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "campaignId", "category", "title", "createdAt"]
+    },
+    "WorldNewsReport": {
+      "title": "WorldNewsReport",
+      "description": "Edição do Jornal Econômico Mundial refletindo ações dos jogadores e eventos globais.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "campaignId": { "type": "string" },
+        "editionNumber": { "type": "integer" },
+        "worldDay": { "type": "integer" },
+        "headline": { "type": "string" },
+        "subheadline": { "type": "string" },
+        "articleBody": { "type": "string" },
+        "category": { "type": "string" },
+        "region": { "type": "string" },
+        "bountyUpdatesSummary": { "type": "string" },
+        "playerTriggered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "campaignId", "editionNumber", "worldDay", "headline", "articleBody", "category", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/characters/{characterId}": {
+      "schema": { "$ref": "#/entities/CharacterSheet" },
+      "description": "Fichas de personagens criadas pelo jogador."
+    },
+    "/users/{userId}/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/Campaign" },
+      "description": "Campanhas de RPG com estado do mundo, combate e memória."
+    },
+    "/users/{userId}/campaigns/{campaignId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AdventureEntry" },
+      "description": "Histórico de narração e escolhas da aventura."
+    },
+    "/users/{userId}/campaigns/{campaignId}/relationships/{relationshipId}": {
+      "schema": { "$ref": "#/entities/RelationshipEntry" },
+      "description": "Relacionamentos entre personagens e NPCs."
+    },
+    "/users/{userId}/campaigns/{campaignId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/HistoryLogEntry" },
+      "description": "Linha do tempo de eventos e consequências."
+    },
+    "/users/{userId}/campaigns/{campaignId}/news/{newsId}": {
+      "schema": { "$ref": "#/entities/WorldNewsReport" },
+      "description": "Edições do Jornal Econômico Mundial."
+    }
+  }
+}

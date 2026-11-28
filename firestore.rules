@@ -1,0 +1,301 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list &&
+             listVal.size() <= maxItems &&
+             (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidCharacter(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 60 &&
+             (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 60)) &&
+             (!('age' in data) || (data.age is string && data.age.size() <= 24)) &&
+             (!('gender' in data) || (data.gender is string && data.gender.size() <= 40)) &&
+             (!('appearance' in data) || (data.appearance is string && data.appearance.size() <= 1000)) &&
+             (!('personality' in data) || (data.personality is string && data.personality.size() <= 1000)) &&
+             (!('backstory' in data) || (data.backstory is string && data.backstory.size() <= 2500)) &&
+             (!('birthIsland' in data) || (data.birthIsland is string && data.birthIsland.size() <= 120)) &&
+             (!('homeIsland' in data) || (data.homeIsland is string && data.homeIsland.size() <= 120)) &&
+             (!('currentLocation' in data) || (data.currentLocation is string && data.currentLocation.size() <= 120)) &&
+             data.race is string && data.race.size() >= 1 && data.race.size() <= 60 &&
+             data.organization is string && data.organization.size() >= 1 && data.organization.size() <= 80 &&
+             (!('crewName' in data) || (data.crewName is string && data.crewName.size() <= 100)) &&
+             (!('devilFruit' in data) || (data.devilFruit is string && data.devilFruit.size() <= 200)) &&
+             (!('hakiTypes' in data) || (data.hakiTypes is string && data.hakiTypes.size() <= 150)) &&
+             (!('fightingStyle' in data) || (data.fightingStyle is string && data.fightingStyle.size() <= 200)) &&
+             (!('weaponsAndGear' in data) || (data.weaponsAndGear is string && data.weaponsAndGear.size() <= 500)) &&
+             (!('bounty' in data) || (data.bounty is int && data.bounty >= 0 && data.bounty <= 20000000000)) &&
+             (!('bountyReason' in data) || (data.bountyReason is string && data.bountyReason.size() <= 400)) &&
+             (!('wantedTitle' in data) || (data.wantedTitle is string && data.wantedTitle.size() <= 80)) &&
+             (!('powerTier' in data) || (data.powerTier is string && data.powerTier.size() <= 80)) &&
+             (!('skillsSummary' in data) || (data.skillsSummary is string && data.skillsSummary.size() <= 1000)) &&
+             (!('strength' in data) || (data.strength is int && data.strength >= 1 && data.strength <= 100)) &&
+             (!('speed' in data) || (data.speed is int && data.speed >= 1 && data.speed <= 100)) &&
+             (!('endurance' in data) || (data.endurance is int && data.endurance >= 1 && data.endurance <= 100)) &&
+             (!('intelligence' in data) || (data.intelligence is int && data.intelligence >= 1 && data.intelligence <= 100)) &&
+             (!('battleExperience' in data) || (data.battleExperience is int && data.battleExperience >= 1 && data.battleExperience <= 100)) &&
+             (!('healthPercent' in data) || (data.healthPercent is int && data.healthPercent >= 0 && data.healthPercent <= 100)) &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 40 &&
+             (!('dreamsAndGoals' in data) || (data.dreamsAndGoals is string && data.dreamsAndGoals.size() <= 600)) &&
+             (!('relationshipsSummary' in data) || (data.relationshipsSummary is string && data.relationshipsSummary.size() <= 1000)) &&
+             (!('inventory' in data) || isValidStringList(data.inventory, 50)) &&
+             (!('achievements' in data) || isValidStringList(data.achievements, 60)) &&
+             (!('bountyHistory' in data) || isValidStringList(data.bountyHistory, 40));
+    }
+
+    function isValidCampaign(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.era is string && data.era.size() >= 1 && data.era.size() <= 120 &&
+             data.canonicalTiming is string && data.canonicalTiming.size() >= 1 && data.canonicalTiming.size() <= 40 &&
+             (!('referenceEvent' in data) || (data.referenceEvent is string && data.referenceEvent.size() <= 200)) &&
+             (!('extraScenarioInfo' in data) || (data.extraScenarioInfo is string && data.extraScenarioInfo.size() <= 2500)) &&
+             data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 20 && data.participantIds[0] is string &&
+             data.started is bool &&
+             (!('turnCount' in data) || (data.turnCount is int && data.turnCount >= 0 && data.turnCount <= 100000)) &&
+             (!('worldDay' in data) || (data.worldDay is int && data.worldDay >= 1 && data.worldDay <= 100000)) &&
+             (!('memoryLedger' in data) || (data.memoryLedger is string && data.memoryLedger.size() <= 12000)) &&
+             (!('lastSummary' in data) || (data.lastSummary is string && data.lastSummary.size() <= 1000)) &&
+             (!('combatActive' in data) || data.combatActive is bool) &&
+             (!('combatEnemyName' in data) || (data.combatEnemyName is string && data.combatEnemyName.size() <= 120)) &&
+             (!('combatEnemyTitle' in data) || (data.combatEnemyTitle is string && data.combatEnemyTitle.size() <= 120)) &&
+             (!('combatEnemyAffiliation' in data) || (data.combatEnemyAffiliation is string && data.combatEnemyAffiliation.size() <= 120)) &&
+             (!('combatEnemyPowerTier' in data) || (data.combatEnemyPowerTier is string && data.combatEnemyPowerTier.size() <= 80)) &&
+             (!('combatEnemyHealthPercent' in data) || (data.combatEnemyHealthPercent is int && data.combatEnemyHealthPercent >= 0 && data.combatEnemyHealthPercent <= 100)) &&
+             (!('combatEnemyAbilities' in data) || (data.combatEnemyAbilities is string && data.combatEnemyAbilities.size() <= 500)) &&
+             (!('combatEnvironment' in data) || (data.combatEnvironment is string && data.combatEnvironment.size() <= 500)) &&
+             (!('combatTacticalSummary' in data) || (data.combatTacticalSummary is string && data.combatTacticalSummary.size() <= 1500)) &&
+             (!('combatOptions' in data) || isValidStringList(data.combatOptions, 8)) &&
+             (!('activeChoices' in data) || isValidStringList(data.activeChoices, 8)) &&
+             (!('activeCharacterId' in data) || (data.activeCharacterId is string && data.activeCharacterId.size() <= 128));
+    }
+
+    function isValidAdventureEntry(data, campaignId) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.campaignId is string && data.campaignId == campaignId &&
+             data.role is string && data.role.size() >= 1 && data.role.size() <= 30 &&
+             (!('speakerName' in data) || (data.speakerName is string && data.speakerName.size() <= 100)) &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 12000 &&
+             (!('choices' in data) || isValidStringList(data.choices, 8)) &&
+             (!('consequenceBadge' in data) || (data.consequenceBadge is string && data.consequenceBadge.size() <= 300)) &&
+             (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 100000));
+    }
+
+    function isValidRelationshipEntry(data, campaignId) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.campaignId is string && data.campaignId == campaignId &&
+             data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 100 &&
+             data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 100 &&
+             data.relationType is string && data.relationType.size() >= 1 && data.relationType.size() <= 60 &&
+             (!('affinity' in data) || (data.affinity is int && data.affinity >= -100 && data.affinity <= 100)) &&
+             (!('summary' in data) || (data.summary is string && data.summary.size() <= 800));
+    }
+
+    function isValidHistoryLogEntry(data, campaignId) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.campaignId is string && data.campaignId == campaignId &&
+             (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 100000)) &&
+             (!('worldDay' in data) || (data.worldDay is int && data.worldDay >= 0 && data.worldDay <= 100000)) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             (!('details' in data) || (data.details is string && data.details.size() <= 2500)) &&
+             (!('involvedCharacters' in data) || isValidStringList(data.involvedCharacters, 20)) &&
+             (!('canonicalEvent' in data) || data.canonicalEvent is bool);
+    }
+
+    function isValidWorldNewsReport(data, campaignId) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.campaignId is string && data.campaignId == campaignId &&
+             data.editionNumber is int && data.editionNumber >= 1 && data.editionNumber <= 100000 &&
+             data.worldDay is int && data.worldDay >= 1 && data.worldDay <= 100000 &&
+             data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 200 &&
+             (!('subheadline' in data) || (data.subheadline is string && data.subheadline.size() <= 300)) &&
+             data.articleBody is string && data.articleBody.size() >= 1 && data.articleBody.size() <= 5000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             (!('region' in data) || (data.region is string && data.region.size() <= 100)) &&
+             (!('bountyUpdatesSummary' in data) || (data.bountyUpdatesSummary is string && data.bountyUpdatesSummary.size() <= 1000)) &&
+             (!('playerTriggered' in data) || data.playerTriggered is bool);
+    }
+
+    match /users/{userId}/characters/{characterId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(characterId);
+      allow create: if isOwner(userId) &&
+                       isValidId(characterId) &&
+                       incoming().keys().hasAll(['userId', 'firstName', 'race', 'organization', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'firstName', 'lastName', 'age', 'gender', 'appearance',
+                         'personality', 'backstory', 'birthIsland', 'homeIsland', 'currentLocation',
+                         'race', 'organization', 'crewName', 'devilFruit', 'hakiTypes',
+                         'fightingStyle', 'weaponsAndGear', 'bounty', 'bountyReason', 'wantedTitle',
+                         'powerTier', 'skillsSummary', 'strength', 'speed', 'endurance',
+                         'intelligence', 'battleExperience', 'healthPercent', 'status',
+                         'dreamsAndGoals', 'relationshipsSummary', 'inventory', 'achievements',
+                         'bountyHistory', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidCharacter(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(characterId) &&
+                       isValidCharacter(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'firstName', 'lastName', 'age', 'gender', 'appearance',
+                         'personality', 'backstory', 'birthIsland', 'homeIsland', 'currentLocation',
+                         'race', 'organization', 'crewName', 'devilFruit', 'hakiTypes',
+                         'fightingStyle', 'weaponsAndGear', 'bounty', 'bountyReason', 'wantedTitle',
+                         'powerTier', 'skillsSummary', 'strength', 'speed', 'endurance',
+                         'intelligence', 'battleExperience', 'healthPercent', 'status',
+                         'dreamsAndGoals', 'relationshipsSummary', 'inventory', 'achievements',
+                         'bountyHistory', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(characterId);
+    }
+
+    match /users/{userId}/campaigns/{campaignId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(campaignId);
+      allow create: if isOwner(userId) &&
+                       isValidId(campaignId) &&
+                       incoming().keys().hasAll(['userId', 'title', 'era', 'canonicalTiming', 'participantIds', 'started', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'era', 'canonicalTiming', 'referenceEvent',
+                         'extraScenarioInfo', 'participantIds', 'started', 'turnCount',
+                         'worldDay', 'memoryLedger', 'lastSummary', 'combatActive',
+                         'combatEnemyName', 'combatEnemyTitle', 'combatEnemyAffiliation',
+                         'combatEnemyPowerTier', 'combatEnemyHealthPercent', 'combatEnemyAbilities',
+                         'combatEnvironment', 'combatTacticalSummary', 'combatOptions',
+                         'activeChoices', 'activeCharacterId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidCampaign(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(campaignId) &&
+                       isValidCampaign(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'era', 'canonicalTiming', 'referenceEvent',
+                         'extraScenarioInfo', 'participantIds', 'started', 'turnCount',
+                         'worldDay', 'memoryLedger', 'lastSummary', 'combatActive',
+                         'combatEnemyName', 'combatEnemyTitle', 'combatEnemyAffiliation',
+                         'combatEnemyPowerTier', 'combatEnemyHealthPercent', 'combatEnemyAbilities',
+                         'combatEnvironment', 'combatTacticalSummary', 'combatOptions',
+                         'activeChoices', 'activeCharacterId', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(campaignId);
+
+      match /messages/{messageId} {
+        allow list: if isOwner(userId) && isValidId(campaignId);
+        allow get: if isOwner(userId) && isValidId(campaignId) && isValidId(messageId);
+        allow create: if isOwner(userId) &&
+                         isValidId(campaignId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['userId', 'campaignId', 'role', 'content', 'createdAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'campaignId', 'role', 'speakerName', 'content',
+                           'choices', 'consequenceBadge', 'turnNumber', 'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidAdventureEntry(incoming(), campaignId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(campaignId) && isValidId(messageId);
+      }
+
+      match /relationships/{relationshipId} {
+        allow list: if isOwner(userId) && isValidId(campaignId);
+        allow get: if isOwner(userId) && isValidId(campaignId) && isValidId(relationshipId);
+        allow create: if isOwner(userId) &&
+                         isValidId(campaignId) &&
+                         isValidId(relationshipId) &&
+                         incoming().keys().hasAll(['userId', 'campaignId', 'sourceName', 'targetName', 'relationType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'campaignId', 'sourceName', 'targetName',
+                           'relationType', 'affinity', 'summary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidRelationshipEntry(incoming(), campaignId);
+        allow update: if isOwner(userId) &&
+                         isValidId(campaignId) &&
+                         isValidId(relationshipId) &&
+                         isValidRelationshipEntry(incoming(), campaignId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().campaignId == existing().campaignId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'relationType', 'affinity', 'summary', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(campaignId) && isValidId(relationshipId);
+      }
+
+      match /history/{historyId} {
+        allow list: if isOwner(userId) && isValidId(campaignId);
+        allow get: if isOwner(userId) && isValidId(campaignId) && isValidId(historyId);
+        allow create: if isOwner(userId) &&
+                         isValidId(campaignId) &&
+                         isValidId(historyId) &&
+                         incoming().keys().hasAll(['userId', 'campaignId', 'category', 'title', 'createdAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'campaignId', 'turnNumber', 'worldDay', 'category',
+                           'title', 'details', 'involvedCharacters', 'canonicalEvent', 'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidHistoryLogEntry(incoming(), campaignId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(campaignId) && isValidId(historyId);
+      }
+
+      match /news/{newsId} {
+        allow list: if isOwner(userId) && isValidId(campaignId);
+        allow get: if isOwner(userId) && isValidId(campaignId) && isValidId(newsId);
+        allow create: if isOwner(userId) &&
+                         isValidId(campaignId) &&
+                         isValidId(newsId) &&
+                         incoming().keys().hasAll(['userId', 'campaignId', 'editionNumber', 'worldDay', 'headline', 'articleBody', 'category', 'createdAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'campaignId', 'editionNumber', 'worldDay', 'headline',
+                           'subheadline', 'articleBody', 'category', 'region',
+                           'bountyUpdatesSummary', 'playerTriggered', 'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidWorldNewsReport(incoming(), campaignId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(campaignId) && isValidId(newsId);
+      }
+    }
+  }
+}
