@@ -170,7 +170,12 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = ""
+    val clientId = try {
+    context.getString(R.string.default_web_client_id)
+} catch (_: Exception) {
+    onAuthError("Configuração do Google Sign-In ausente (default_web_client_id).")
+    return
+    }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
