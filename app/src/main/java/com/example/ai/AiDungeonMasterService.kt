@@ -94,7 +94,7 @@ class AiDungeonMasterService {
 
     companion object {
         private const val TAG = "AiDungeonMaster"
-        private const val MODEL_NAME = "gemini-3.8-flash"
+        private const val MODEL_NAME = "gemini-3.5-flash"
         private const val TIMEOUT_MS = 120_000L
     }
 
