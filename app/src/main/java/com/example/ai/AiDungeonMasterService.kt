@@ -9,8 +9,10 @@ import com.example.model.WorldNewsReport
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
@@ -93,17 +95,17 @@ class AiDungeonMasterService {
     companion object {
         private const val TAG = "AiDungeonMaster"
         private const val MODEL_NAME = "gemini-3.8-flash"
-        private const val TIMEOUT_MS = 60_000L
+        private const val TIMEOUT_MS = 120_000L
     }
 
     private val dmSchema by lazy {
         Schema.obj(
             properties = mapOf(
-                "narration" to Schema.string(description = "Narração imersiva e detalhada em português do Brasil com diálogos de NPCs, descrição de cenário e consequências reais."),
+                "narration" to Schema.string(description = "Narração imersiva em português do Brasil, com 2 a 3 parágrafos curtos, diálogos de NPCs e consequências reais."),
                 "speakerName" to Schema.string(description = "Nome do narrador ou NPC principal da cena, ex: Mestre da Grand Line."),
                 "choices" to Schema.array(
                     items = Schema.string(),
-                    description = "4 a 5 escolhas distintas e consequentes para o jogador."
+                    description = "4 escolhas distintas e consequentes para o jogador."
                 ),
                 "consequenceBadge" to Schema.string(description = "Resumo curto de impacto imediato (ex: '+฿ 5.000.000 de Recompensa' ou 'Aliança firmada')."),
                 "historyCategory" to Schema.enumeration(
@@ -178,7 +180,8 @@ class AiDungeonMasterService {
                         "playerTriggered" to Schema.boolean()
                     )
                 )
-            )
+            ),
+            optionalProperties = listOf("worldEconomicNews")
         )
     }
 
@@ -218,6 +221,9 @@ class AiDungeonMasterService {
                 responseMimeType = "application/json"
                 responseSchema = dmSchema
                 temperature = 0.85f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
             },
             systemInstruction = content {
                 text(SYSTEM_PROMPT)
@@ -232,6 +238,9 @@ class AiDungeonMasterService {
                 responseMimeType = "application/json"
                 responseSchema = worldEngineSchema
                 temperature = 0.8f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
             },
             systemInstruction = content {
                 text(WORLD_ENGINE_SYSTEM_PROMPT)
@@ -269,7 +278,7 @@ class AiDungeonMasterService {
             Result.success(parseDmTurnResult(raw))
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "AI DM turn timed out", e)
-            Result.failure(Exception("O Mestre da Grand Line demorou mais de 60s para responder. Tente novamente."))
+            Result.failure(Exception("O Mestre da Grand Line demorou mais de 2 minutos para responder. Tente novamente."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
