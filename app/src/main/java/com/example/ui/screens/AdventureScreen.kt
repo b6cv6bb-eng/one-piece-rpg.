@@ -73,9 +73,19 @@ fun AdventureScreen(
     var customAction by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    // Cada personagem tem a sua própria história: só mostramos as mensagens que ele enxerga.
+    // Mensagens antigas (sem visibleTo) continuam aparecendo para todos.
+    val focusId = participants.firstOrNull { it.id == campaign?.activeCharacterId }?.id
+        ?: participants.firstOrNull()?.id
+    val visibleMessages = if (focusId == null) messages
+    else messages.filter { it.visibleTo.isEmpty() || focusId in it.visibleTo }
+
+    // As opções vêm da última narração DESTE personagem (não mais da campanha inteira)
+    val activeChoices = visibleMessages.lastOrNull { it.role != "player" }?.choices ?: emptyList()
+
+    LaunchedEffect(visibleMessages.size, focusId) {
+        if (visibleMessages.isNotEmpty()) {
+            listState.animateScrollToItem(visibleMessages.size - 1)
         }
     }
 
@@ -175,7 +185,7 @@ fun AdventureScreen(
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(messages, key = { it.id }) { entry ->
+            items(visibleMessages, key = { it.id }) { entry ->
                 val isPlayer = entry.role == "player"
                 val isCombat = entry.role == "combat"
                 Row(
@@ -276,15 +286,15 @@ fun AdventureScreen(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (campaign.activeChoices.isNotEmpty() && !aiBusy) {
+                if (activeChoices.isNotEmpty() && !aiBusy) {
                     Text(
                         text = "O que ${activeCharacter?.firstName ?: "você"} deseja fazer?",
                         style = MaterialTheme.typography.labelLarge,
                         color = BountyGold
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(campaign.activeChoices.size) { index ->
-                            val choiceText = campaign.activeChoices[index]
+                        items(activeChoices.size) { index ->
+                            val choiceText = activeChoices[index]
                             OutlinedButton(
                                 onClick = { onSendAction(choiceText) },
                                 enabled = !aiBusy,
