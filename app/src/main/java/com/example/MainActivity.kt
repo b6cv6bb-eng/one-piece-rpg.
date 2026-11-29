@@ -22,6 +22,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+                val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            Log.e("GRAND_LINE_CRASH", "Erro fatal na thread ${thread.name}", error)
+            previousHandler?.uncaughtException(thread, error)
+        }
+
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
     Log.e("GRAND_LINE_CRASH", "Erro fatal na thread ${thread.name}", error)
         }
