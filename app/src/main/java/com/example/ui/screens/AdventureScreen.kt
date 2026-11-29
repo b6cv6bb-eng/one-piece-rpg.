@@ -118,9 +118,12 @@ fun AdventureScreen(
                     Text(
                         text = "${campaign.title} • Dia ${campaign.worldDay} (T${campaign.turnCount})",
                         style = MaterialTheme.typography.labelLarge,
-                        color = BountyGold
+                        color = BountyGold,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f)
                     )
                     if (campaign.combatActive) {
+                        Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = onOpenCombat,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -128,7 +131,12 @@ fun AdventureScreen(
                         ) {
                             Icon(Icons.Filled.SportsMma, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Ir ao Combate", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                "Ir ao Combate",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
