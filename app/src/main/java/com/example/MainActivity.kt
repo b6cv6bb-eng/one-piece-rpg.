@@ -47,14 +47,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun GrandLineAppRoot(auth: FirebaseAuth = Firebase.auth) {
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = {})
-    } else {
-        key(user.uid) {
-            MainAppScaffold(currentUserId = user.uid)
-        }
-    }
+fun GrandLineAppRoot() {
+    AuthScreen(onAuthSuccess = {})
 }
