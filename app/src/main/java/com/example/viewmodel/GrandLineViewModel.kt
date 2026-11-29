@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.AiDungeonMasterService
 import com.example.ai.CharacterDeltaResult
 import com.example.ai.DmTurnResult
+import com.example.data.CharacterGrowth
 import com.example.data.CharacterVitals
 import com.example.data.CombatRecord
+import com.example.data.OpponentPreview
 import com.example.data.RpgRepository
 import com.example.data.StatusRepository
 import com.example.model.AdventureEntry
@@ -122,6 +124,20 @@ class GrandLineViewModel(
             else repo.observeVitals(currentUserId, campId)
         }.toSafeUiState("energia e fome")
 
+    val opponentPreviewState: StateFlow<DataUiState<OpponentPreview?>> =
+        _selectedCampaignId.flatMapLatest { campId ->
+            val repo = statusRepository
+            if (campId.isNullOrBlank() || repo == null) flowOf<OpponentPreview?>(null)
+            else repo.observeOpponentPreview(currentUserId, campId)
+        }.toSafeUiState("oponente")
+
+    val growthState: StateFlow<DataUiState<Map<String, CharacterGrowth>>> =
+        _selectedCampaignId.flatMapLatest { campId ->
+            val repo = statusRepository
+            if (campId.isNullOrBlank() || repo == null) flowOf(emptyMap<String, CharacterGrowth>())
+            else repo.observeGrowth(currentUserId, campId)
+        }.toSafeUiState("evolução")
+
     private val _aiBusy = MutableStateFlow(false)
     val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
 
@@ -148,18 +164,6 @@ class GrandLineViewModel(
 
     fun currentCampaigns(): List<Campaign> =
         (campaignsState.value as? DataUiState.Success)?.data ?: emptyList()
-
-    private fun placeKey(location: String): String = location.substringBefore(" (").trim().lowercase()
-
-    /** Quem está no mesmo lugar que [ref] (inclui o próprio [ref]). Sem local definido = só o próprio. */
-    private fun sameScene(ref: CharacterSheet, all: List<CharacterSheet>, locationOf: (CharacterSheet) -> String): List<String> {
-        val key = placeKey(locationOf(ref))
-        if (key.isBlank()) return listOf(ref.id)
-        return all.filter { it.id == ref.id || placeKey(locationOf(it)) == key }.map { it.id }
-    }
-
-    private fun currentMessages(): List<AdventureEntry> =
-        (messagesState.value as? DataUiState.Success)?.data ?: emptyList()
 
     fun activeCampaign(): Campaign? {
         val id = _selectedCampaignId.value ?: return null
@@ -277,67 +281,31 @@ class GrandLineViewModel(
                 }
 
                 val activeChar = participants.firstOrNull { it.id == campaign.activeCharacterId } ?: participants.first()
+                val aiResult = aiService.runDungeonMasterTurn(
+                    campaign = campaign,
+                    participants = participants,
+                    activeCharacter = activeChar,
+                    relationships = emptyList(),
+                    recentHistory = emptyList(),
+                    recentNews = emptyList(),
+                    playerInput = "INICIAR AVENTURA",
+                    isOpeningTurn = true,
+                    isCombatAction = false
+                )
 
-                // Garante o local inicial também na cópia em memória (a do Firestore ainda está chegando)
-                val readyParticipants = participants.map {
-                    if (it.currentLocation.isBlank()) it.copy(currentLocation = it.birthIsland) else it
-                }
-
-                // Uma abertura por "cena": quem começa no mesmo lugar divide a mesma narração,
-                // quem começa em lugares diferentes recebe a sua própria história.
-                val groups = mutableListOf<List<CharacterSheet>>()
-                readyParticipants.forEach { c ->
-                    val key = placeKey(c.currentLocation)
-                    val existing = groups.indexOfFirst { g -> key.isNotBlank() && placeKey(g.first().currentLocation) == key }
-                    if (existing >= 0) groups[existing] = groups[existing] + c else groups.add(listOf(c))
-                }
-                // O personagem em foco abre primeiro
-                val orderedGroups = groups.sortedByDescending { g -> g.any { it.id == activeChar.id } }
-
-                var workingCampaign = campaign.copy(started = true, activeCharacterId = activeChar.id)
-                var firstGroup = true
-                var failure: String? = null
-
-                for (group in orderedGroups) {
-                    val leader = group.firstOrNull { it.id == activeChar.id } ?: group.first()
-                    val aiResult = aiService.runDungeonMasterTurn(
-                        campaign = workingCampaign,
-                        participants = readyParticipants,
-                        activeCharacter = leader,
-                        relationships = emptyList(),
-                        recentHistory = emptyList(),
-                        recentNews = emptyList(),
-                        playerInput = "INICIAR AVENTURA",
-                        isOpeningTurn = true,
-                        isCombatAction = false
-                    )
-                    val dm = aiResult.getOrNull()
-                    if (dm == null) {
-                        failure = aiResult.exceptionOrNull()?.localizedMessage ?: "Falha ao iniciar aventura com a IA."
-                        break
-                    }
-                    if (firstGroup) {
-                        repository.updateCampaignState(
-                            campaign.id,
-                            mapOf("started" to true, "activeCharacterId" to activeChar.id)
+                aiResult.onSuccess { dm ->
+                    repository.updateCampaignState(
+                        campaign.id,
+                        mapOf(
+                            "started" to true,
+                            "activeCharacterId" to activeChar.id
                         )
-                    }
-                    workingCampaign = persistDmTurn(
-                        campaign = workingCampaign,
-                        participants = readyParticipants,
-                        dm = dm,
-                        speaker = leader,
-                        sharedWith = group.map { it.id },
-                        advanceTurn = firstGroup
                     )
-                    firstGroup = false
-                }
-
-                if (failure != null) {
-                    _errorBanner.value = failure
-                } else {
+                    persistDmTurn(campaign.copy(started = true, activeCharacterId = activeChar.id), participants, dm)
                     _selectedCampaignId.value = campaign.id
                     onStarted()
+                }.onFailure { err ->
+                    _errorBanner.value = err.localizedMessage ?: "Falha ao iniciar aventura com a IA."
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -368,9 +336,6 @@ class GrandLineViewModel(
         val recentHistory = (historyState.value as? DataUiState.Success)?.data ?: emptyList()
         val recentNews = (newsState.value as? DataUiState.Success)?.data ?: emptyList()
         val vitals = (vitalsState.value as? DataUiState.Success)?.data ?: emptyMap()
-        val recentMessages = currentMessages()
-        // Quem está junto do personagem em foco (antes da ação) também enxerga a ação dele
-        val witnessesBefore = if (activeChar != null) sameScene(activeChar, participants) { it.currentLocation } else emptyList()
 
         viewModelScope.launch {
             _aiBusy.value = true
@@ -383,8 +348,7 @@ class GrandLineViewModel(
                     content = trimmed,
                     choices = emptyList(),
                     consequenceBadge = if (isCombatAction) "Ação Tática" else "Escolha",
-                    turnNumber = campaign.turnCount + 1,
-                    visibleTo = witnessesBefore
+                    turnNumber = campaign.turnCount + 1
                 )
 
                 val aiResult = aiService.runDungeonMasterTurn(
@@ -397,12 +361,11 @@ class GrandLineViewModel(
                     playerInput = trimmed,
                     isOpeningTurn = false,
                     isCombatAction = isCombatAction,
-                    vitals = vitals,
-                    recentMessages = recentMessages
+                    vitals = vitals
                 )
 
                 aiResult.onSuccess { dm ->
-                    persistDmTurn(campaign, participants, dm, speaker = activeChar)
+                    persistDmTurn(campaign, participants, dm)
                 }.onFailure { err ->
                     _errorBanner.value = err.localizedMessage ?: "Erro na resposta do Mestre de RPG."
                 }
@@ -420,22 +383,10 @@ class GrandLineViewModel(
     private suspend fun persistDmTurn(
         campaign: Campaign,
         participants: List<CharacterSheet>,
-        dm: DmTurnResult,
-        speaker: CharacterSheet?,
-        sharedWith: List<String>? = null,
-        advanceTurn: Boolean = true
-    ): Campaign {
-        val nextTurn = if (advanceTurn) campaign.turnCount + 1 else campaign.turnCount.coerceAtLeast(1L)
-        val nextWorldDay = if (advanceTurn) (campaign.worldDay + dm.daysElapsed).coerceAtLeast(1L) else campaign.worldDay
-
-        // Quem enxerga esta narração: o personagem em foco + quem estiver no mesmo local DEPOIS da ação.
-        // Se ninguém mais está junto, só o personagem em foco vê (histórias separadas).
-        val finalLocation: (CharacterSheet) -> String = { c ->
-            dm.characterUpdates.firstOrNull { it.characterId == c.id }?.newLocation ?: c.currentLocation
-        }
-        val visibleTo = sharedWith
-            ?: speaker?.let { sameScene(it, participants, finalLocation) }
-            ?: emptyList()
+        dm: DmTurnResult
+    ) {
+        val nextTurn = campaign.turnCount + 1
+        val nextWorldDay = (campaign.worldDay + dm.daysElapsed).coerceAtLeast(1L)
 
         // 1. Append narration entry
         repository.appendAdventureMessage(
@@ -445,8 +396,7 @@ class GrandLineViewModel(
             content = dm.narration,
             choices = dm.choices,
             consequenceBadge = dm.consequenceBadge,
-            turnNumber = nextTurn,
-            visibleTo = visibleTo
+            turnNumber = nextTurn
         )
 
         // 2. Apply character updates (location, health, status, bounty posters, inventory, achievements)
@@ -455,10 +405,21 @@ class GrandLineViewModel(
         // 2b. Apply energy and hunger updates
         applyVitalDeltas(campaign.id, dm.characterUpdates)
 
+        // 2b2. Save the estimated stats of a nearby opponent
+        applyOpponentPreview(campaign.id, dm)
+
         // 2c. Register finished combat (win / loss / draw)
-        if (campaign.combatActive && !dm.combatState.combatActive) {
-            recordCombatResult(campaign, participants, dm, nextTurn, nextWorldDay)
+        val combatOutcome: String? = if (campaign.combatActive && !dm.combatState.combatActive) {
+            normalizeOutcome(dm.combatState.outcome)
+        } else {
+            null
         }
+        if (combatOutcome != null) {
+            recordCombatResult(campaign, participants, dm, combatOutcome, nextTurn, nextWorldDay)
+        }
+
+        // 2d. Character growth (fights, training, journey)
+        applyGrowth(campaign, participants, dm, combatOutcome, nextTurn)
 
         // 3. Apply relationship updates
         val currentRels = (relationshipsState.value as? DataUiState.Success)?.data ?: emptyList()
@@ -542,12 +503,6 @@ class GrandLineViewModel(
                 "activeChoices" to dm.choices.take(8)
             )
         )
-
-        return campaign.copy(
-            turnCount = nextTurn,
-            worldDay = nextWorldDay,
-            memoryLedger = updatedLedger
-        )
     }
 
     private suspend fun applyCharacterDeltas(
@@ -599,20 +554,99 @@ class GrandLineViewModel(
         }
     }
 
+    private fun normalizeOutcome(raw: String): String {
+        val value = raw.trim()
+        return when {
+            value.startsWith("vit", ignoreCase = true) -> "Vitória"
+            value.startsWith("der", ignoreCase = true) -> "Derrota"
+            else -> "Empate"
+        }
+    }
+
+    private suspend fun applyGrowth(
+        campaign: Campaign,
+        participants: List<CharacterSheet>,
+        dm: DmTurnResult,
+        combatOutcome: String?,
+        nextTurn: Long
+    ) {
+        val repo = statusRepository ?: return
+        participants.forEach { character ->
+            val ai = dm.characterUpdates.firstOrNull { it.characterId == character.id }
+            val strength = ai?.strengthGain ?: 0
+            val speed = ai?.speedGain ?: 0
+            val endurance = ai?.enduranceGain ?: 0
+            val intelligence = ai?.intelligenceGain ?: 0
+            var experience = ai?.experienceGain ?: 0
+            val notes = mutableListOf<String>()
+            ai?.skillProgressNote?.let { notes.add(it) }
+
+            if (combatOutcome != null && character.id == campaign.activeCharacterId) {
+                val bonus = when (combatOutcome) {
+                    "Vitória" -> 3
+                    "Derrota" -> 2
+                    else -> 1
+                }
+                experience += bonus
+                notes.add("Luta encerrada ($combatOutcome): +$bonus de experiência de batalha")
+            }
+            if (nextTurn % 10L == 0L) {
+                experience += 1
+                notes.add("Jornada: +1 de experiência pelo caminho percorrido")
+            }
+
+            if (strength + speed + endurance + intelligence + experience > 0) {
+                repo.applyStatGrowth(
+                    campaignId = campaign.id,
+                    character = character,
+                    strengthGain = strength,
+                    speedGain = speed,
+                    enduranceGain = endurance,
+                    intelligenceGain = intelligence,
+                    experienceGain = experience,
+                    note = notes.joinToString(" • ")
+                )
+            }
+        }
+    }
+
+    private suspend fun applyOpponentPreview(
+        campaignId: String,
+        dm: DmTurnResult
+    ) {
+        val repo = statusRepository ?: return
+        val p = dm.opponentPreview?.takeIf { it.present && it.name.isNotBlank() }
+        if (p != null) {
+            repo.saveOpponentPreview(
+                campaignId,
+                OpponentPreview(
+                    active = true,
+                    name = p.name,
+                    title = p.title,
+                    affiliation = p.affiliation,
+                    powerTier = p.powerTier,
+                    strength = p.strength,
+                    speed = p.speed,
+                    endurance = p.endurance,
+                    intelligence = p.intelligence,
+                    experience = p.experience,
+                    note = p.note
+                )
+            )
+        } else if (!dm.combatState.combatActive) {
+            repo.saveOpponentPreview(campaignId, null)
+        }
+    }
+
     private suspend fun recordCombatResult(
         campaign: Campaign,
         participants: List<CharacterSheet>,
         dm: DmTurnResult,
+        outcome: String,
         turnNumber: Long,
         worldDay: Long
     ) {
         val repo = statusRepository ?: return
-        val rawOutcome = dm.combatState.outcome.trim()
-        val outcome = when {
-            rawOutcome.startsWith("vit", ignoreCase = true) -> "Vitória"
-            rawOutcome.startsWith("der", ignoreCase = true) -> "Derrota"
-            else -> "Empate"
-        }
         val fighterName = participants.firstOrNull { it.id == campaign.activeCharacterId }?.fullName
             ?: participants.firstOrNull()?.fullName
             ?: "Jogador"
