@@ -395,14 +395,28 @@ class AiDungeonMasterService {
                 appendLine("INÍCIO DA AVENTURA: Crie a cena inicial detalhada para os personagens participantes em suas respectivas ilhas de nascimento/localização inicial, respeitando o período escolhido e o cânone de One Piece. Se estiverem em mares ou ilhas diferentes, narre brevemente a situação inicial de cada um sem teleportá-los juntos; estabeleça ganchos narrativos naturais e apresente opções claras de ação para o personagem em foco (${activeCharacter?.fullName ?: "grupo"}).")
             }
             isCombatAction -> {
+                appendLine(rollDiceInstruction())
                 appendLine("AÇÃO DE COMBATE DE ${activeCharacter?.fullName ?: "JOGADOR"}: \"$playerInput\"")
                 appendLine("Resolva taticamente este turno de combate considerando força, velocidade, resistência, inteligência, experiência, Haki, Akuma no Mi, armas, ferimentos atuais e ambiente. Um personagem fraco NÃO derrota um oponente muito mais forte sem estratégia plausível ou vantagem real. Atualize combatState (reduzindo HP do inimigo ou encerrando combate se derrotado/fuga) e healthDelta dos personagens.")
             }
             else -> {
+                appendLine(rollDiceInstruction())
                 appendLine("AÇÃO DO JOGADOR (${activeCharacter?.fullName ?: "Grupo"}): \"$playerInput\"")
                 appendLine("Desenvolva as consequências reais e permanentes desta escolha no mundo de One Piece. Se o personagem cometeu crime notório, enfrentou a Marinha ou derrotou um alvo relevante, atualize a recompensa (bountyDelta) e publique notícia no Jornal Econômico Mundial (shouldPublish=true).")
             }
         }
+    }
+
+    private fun rollDiceInstruction(): String {
+        val roll = (1..20).random()
+        val outcome = when {
+            roll == 1 -> "FALHA CRÍTICA (desastre com consequência grave)"
+            roll <= 6 -> "FALHA (a ação não funciona e há custo real)"
+            roll <= 11 -> "SUCESSO PARCIAL (consegue, mas paga um preço)"
+            roll <= 19 -> "SUCESSO"
+            else -> "SUCESSO CRÍTICO"
+        }
+        return "RESULTADO DO DADO (d20): $roll = $outcome. Você é OBRIGADO a narrar conforme esse resultado, sem suavizar. Ajuste pela dificuldade da ação e pelas fichas: ação impossível falha mesmo com dado alto."
     }
 
     private fun buildWorldEnginePrompt(
@@ -567,6 +581,7 @@ REGRAS INVIOLÁVEIS DE FIDELIDADE AO UNIVERSO DE ONE PIECE:
 6. COMBATE TÁTICO: Quando houver combate, ative combatState.combatActive = true, calcule golpes considerando Força, Velocidade, Resistência, Inteligência, Experiência, Haki, Akuma no Mi, Armas e Ambiente, e devolva opções táticas claras.
 7. MOTOR DE EVENTOS MUNDIAIS E RECOMPENSAS: Sempre que um personagem cometer crimes contra a Marinha/Governo Mundial, causar grande incidente em uma ilha ou derrotar um alvo notório, atualize bountyDelta (>0), bountyReason e wantedTitle (se apropriado), e publique uma edição do Jornal Econômico Mundial (worldEconomicNews.shouldPublish = true) assinada pelo estilo dramático de Morgans!
 8. NUNCA contradiga as fichas nem invente atributos não estabelecidos. Sempre mantenha continuidade na memória persistente.
+9. DIFICULDADE E CONSEQUÊNCIAS: O jogador NÃO tem direito a sucesso. Respeite sempre o RESULTADO DO DADO recebido. Falhas devem ter consequências reais e duradouras: ferimentos, perda de itens, recompensa aumentada, inimigos novos, aliados traídos, captura ou até morte. Nunca resgate o jogador de graça, nunca dê segunda chance automática e não suavize resultados ruins. Ações ousadas e ações contra inimigos mais fortes devem falhar com frequência.
 """
 
 private const val WORLD_ENGINE_SYSTEM_PROMPT = """
