@@ -206,6 +206,8 @@ data class AdventureEntry(
     val choices: List<String> = emptyList(),
     val consequenceBadge: String = "",
     val turnNumber: Long = 0L,
+    // IDs dos personagens que enxergam esta mensagem. Vazio = mensagem antiga/global (todos veem).
+    val visibleTo: List<String> = emptyList(),
     val createdAt: Timestamp? = null
 )
 
