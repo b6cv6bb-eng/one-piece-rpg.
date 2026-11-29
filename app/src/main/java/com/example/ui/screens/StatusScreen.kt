@@ -27,8 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.CharacterGrowth
 import com.example.data.CharacterVitals
 import com.example.data.CombatRecord
+import com.example.data.OpponentPreview
 import com.example.model.Campaign
 import com.example.model.CharacterSheet
 import com.example.ui.components.AttributeBar
@@ -50,6 +52,9 @@ private fun isAtSea(location: String): Boolean {
     return SEA_WORDS.any { text.contains(it) } || SEA_REGEX.containsMatchIn(text)
 }
 
+private fun statLabel(name: String, gain: Long?): String =
+    if (gain != null && gain > 0L) "$name (+$gain)" else name
+
 private fun hungerLabel(satiety: Long): String = when {
     satiety >= 70L -> "Fome: saciado"
     satiety >= 40L -> "Fome: começando a sentir fome"
@@ -68,7 +73,9 @@ fun StatusScreen(
     campaign: Campaign?,
     participants: List<CharacterSheet>,
     vitals: Map<String, CharacterVitals>,
+    growth: Map<String, CharacterGrowth>,
     combatRecords: List<CombatRecord>,
+    opponentPreview: OpponentPreview?,
     loadError: String?
 ) {
     if (campaign == null || !campaign.started) {
@@ -80,6 +87,10 @@ fun StatusScreen(
         }
         return
     }
+
+    val wins = combatRecords.count { it.outcome == "Vitória" }
+    val losses = combatRecords.count { it.outcome == "Derrota" }
+    val draws = combatRecords.size - wins - losses
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -110,6 +121,10 @@ fun StatusScreen(
             }
         }
 
+        if (opponentPreview != null && opponentPreview.active && opponentPreview.name.isNotBlank()) {
+            item { OpponentPreviewCard(opponentPreview) }
+        }
+
         if (participants.isEmpty()) {
             item {
                 Text(
@@ -119,66 +134,95 @@ fun StatusScreen(
                 )
             }
         } else {
-            // Cada personagem tem o seu próprio cartão, placar de lutas e lista de oponentes
-            participants.forEach { character ->
-                val records = combatRecords.filter {
-                    it.characterName.trim().equals(character.fullName.trim(), ignoreCase = true)
-                }
-                val wins = records.count { it.outcome == "Vitória" }
-                val losses = records.count { it.outcome == "Derrota" }
-                val draws = records.size - wins - losses
+            items(participants, key = { it.id }) { character ->
+                CharacterStatusCard(character = character, vital = vitals[character.id], growth = growth[character.id])
+            }
+        }
 
-                item(key = "status_${character.id}") {
-                    CharacterStatusCard(character = character, vital = vitals[character.id])
-                }
-
-                item(key = "score_${character.id}") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                "Placar de Lutas — ${character.firstName}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = BountyGold
-                            )
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                ScoreColumn(modifier = Modifier.weight(1f), value = wins, label = "Vitórias", color = EmeraldVictory)
-                                ScoreColumn(modifier = Modifier.weight(1f), value = losses, label = "Derrotas", color = PirateCrimson)
-                                ScoreColumn(modifier = Modifier.weight(1f), value = draws, label = "Empates", color = BountyGold)
-                            }
-                            Text(
-                                "Total de lutas: ${records.size} • Empate = fuga ou luta incompleta",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Placar de Lutas", style = MaterialTheme.typography.titleMedium, color = BountyGold)
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        ScoreColumn(modifier = Modifier.weight(1f), value = wins, label = "Vitórias", color = EmeraldVictory)
+                        ScoreColumn(modifier = Modifier.weight(1f), value = losses, label = "Derrotas", color = PirateCrimson)
+                        ScoreColumn(modifier = Modifier.weight(1f), value = draws, label = "Empates", color = BountyGold)
                     }
-                }
-
-                item(key = "opp_title_${character.id}") {
                     Text(
-                        "Oponentes Enfrentados — ${character.firstName}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = BountyGold
+                        "Total de lutas: ${combatRecords.size} • Empate = fuga ou luta incompleta",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
 
-                if (records.isEmpty()) {
-                    item(key = "opp_empty_${character.id}") {
+        item {
+            Text("Oponentes Enfrentados", style = MaterialTheme.typography.titleMedium, color = BountyGold)
+        }
+
+        if (combatRecords.isEmpty()) {
+            item {
+                Text(
+                    "Nenhuma luta registrada ainda. Quando um combate terminar, o oponente e o resultado aparecem aqui.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            items(combatRecords, key = { it.id }) { record ->
+                OpponentCard(record)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpponentPreviewCard(preview: OpponentPreview) {
+    val subtitle = listOf(preview.title, preview.affiliation)
+        .filter { it.isNotBlank() }
+        .joinToString(" • ")
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = PirateCrimson.copy(alpha = 0.14f)),
+        border = BorderStroke(1.5.dp, PirateCrimson)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Oponente à vista", style = MaterialTheme.typography.titleSmall, color = PirateCrimson)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(preview.name, style = MaterialTheme.typography.titleLarge)
+                    if (subtitle.isNotBlank()) {
                         Text(
-                            "Nenhuma luta registrada ainda. Quando um combate terminar, o oponente e o resultado aparecem aqui.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                } else {
-                    items(records, key = { "opp_${character.id}_${it.id}" }) { record ->
-                        OpponentCard(record)
-                    }
                 }
+                StatusPill(preview.powerTier.ifBlank { "Hostil" })
             }
+            AttributeBar("Força Física", preview.strength, PirateCrimson)
+            AttributeBar("Velocidade", preview.speed, PirateCrimson)
+            AttributeBar("Resistência", preview.endurance, PirateCrimson)
+            AttributeBar("Inteligência", preview.intelligence, PirateCrimson)
+            AttributeBar("Experiência de Batalha", preview.experience, PirateCrimson)
+            if (preview.note.isNotBlank()) {
+                Text(preview.note, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                "Estimativa da IA com base no anime. 100 = Luffy Gear 5 • 10 = Alvida",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -192,7 +236,7 @@ private fun ScoreColumn(modifier: Modifier, value: Int, label: String, color: Co
 }
 
 @Composable
-private fun CharacterStatusCard(character: CharacterSheet, vital: CharacterVitals?) {
+private fun CharacterStatusCard(character: CharacterSheet, vital: CharacterVitals?, growth: CharacterGrowth?) {
     val energy = vital?.energy ?: 100L
     val satiety = vital?.satiety ?: 100L
     val atSea = isAtSea(character.currentLocation)
@@ -223,6 +267,20 @@ private fun CharacterStatusCard(character: CharacterSheet, vital: CharacterVital
             AttributeBar("Energia", energy, BountyGold)
             AttributeBar("Fome (saciedade)", satiety, SeaTeal)
             Text(hungerLabel(satiety), style = MaterialTheme.typography.bodySmall)
+            Text("Atributos", style = MaterialTheme.typography.labelLarge, color = BountyGold)
+            AttributeBar(statLabel("Força Física", growth?.strength), character.strength, BountyGold)
+            AttributeBar(statLabel("Velocidade", growth?.speed), character.speed, BountyGold)
+            AttributeBar(statLabel("Resistência", growth?.endurance), character.endurance, BountyGold)
+            AttributeBar(statLabel("Inteligência", growth?.intelligence), character.intelligence, BountyGold)
+            AttributeBar(statLabel("Experiência de Batalha", growth?.experience), character.battleExperience, BountyGold)
+            val lastNote = growth?.lastNote.orEmpty()
+            if (lastNote.isNotBlank()) {
+                Text(
+                    "Última evolução: $lastNote",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EmeraldVictory
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = BountyGold)
                 Spacer(Modifier.width(6.dp))
