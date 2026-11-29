@@ -126,6 +126,8 @@ fun MainAppScaffold(currentUserId: String) {
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
     val combatRecordsState by viewModel.combatRecordsState.collectAsStateWithLifecycle()
     val vitalsState by viewModel.vitalsState.collectAsStateWithLifecycle()
+    val opponentPreviewState by viewModel.opponentPreviewState.collectAsStateWithLifecycle()
+    val growthState by viewModel.growthState.collectAsStateWithLifecycle()
     val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
@@ -145,7 +147,9 @@ fun MainAppScaffold(currentUserId: String) {
     val news = (newsState as? DataUiState.Success)?.data ?: emptyList()
     val combatRecords = (combatRecordsState as? DataUiState.Success)?.data ?: emptyList()
     val vitals = (vitalsState as? DataUiState.Success)?.data ?: emptyMap()
-    val statusLoadError = listOf(combatRecordsState, vitalsState)
+    val opponentPreview = (opponentPreviewState as? DataUiState.Success)?.data
+    val growth = (growthState as? DataUiState.Success)?.data ?: emptyMap()
+    val statusLoadError = listOf(combatRecordsState, vitalsState, opponentPreviewState, growthState)
         .filterIsInstance<DataUiState.Error>()
         .firstOrNull()?.message
 
@@ -227,7 +231,9 @@ fun MainAppScaffold(currentUserId: String) {
                                         onClick = { navigateTo(dest) },
                                         label = { Text(dest.label, style = MaterialTheme.typography.labelSmall) },
                                         leadingIcon = {
-                                            if (dest == AppDestination.COMBAT && activeCampaign?.combatActive == true) {
+                                            if ((dest == AppDestination.COMBAT && activeCampaign?.combatActive == true) ||
+                                                (dest == AppDestination.STATUS && opponentPreview?.active == true)
+                                            ) {
                                                 BadgedBox(badge = { Badge(containerColor = PirateCrimson) }) {
                                                     Icon(icon, contentDescription = null)
                                                 }
@@ -381,7 +387,9 @@ fun MainAppScaffold(currentUserId: String) {
                                     campaign = activeCampaign,
                                     participants = participants,
                                     vitals = vitals,
+                                    growth = growth,
                                     combatRecords = combatRecords,
+                                    opponentPreview = opponentPreview,
                                     loadError = statusLoadError
                                 )
                             }
