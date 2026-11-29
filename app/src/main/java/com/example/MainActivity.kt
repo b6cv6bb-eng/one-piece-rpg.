@@ -1,5 +1,6 @@
 package com.example
 
+import android.util.Log
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +22,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+    Log.e("GRAND_LINE_CRASH", "Erro fatal na thread ${thread.name}", error)
+        }
+        
         // Mandatory Step 1: Configure App Check with launch intent before UI or ViewModels
         configureAppCheck(this, intent)
 
