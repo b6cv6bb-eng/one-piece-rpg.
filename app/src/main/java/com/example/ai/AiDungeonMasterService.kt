@@ -2,7 +2,6 @@ package com.example.ai
 
 import android.util.Log
 import com.example.data.CharacterVitals
-import com.example.model.AdventureEntry
 import com.example.model.Campaign
 import com.example.model.CharacterSheet
 import com.example.model.HistoryLogEntry
@@ -33,7 +32,12 @@ data class CharacterDeltaResult(
     val newInventoryItem: String?,
     val skillProgressNote: String?,
     val energyDelta: Int = 0,
-    val hungerDelta: Int = 0
+    val hungerDelta: Int = 0,
+    val strengthGain: Int = 0,
+    val speedGain: Int = 0,
+    val enduranceGain: Int = 0,
+    val intelligenceGain: Int = 0,
+    val experienceGain: Int = 0
 )
 
 data class RelationshipDeltaResult(
@@ -56,6 +60,20 @@ data class CombatUpdateResult(
     val tacticalSummary: String,
     val combatOptions: List<String>,
     val outcome: String = ""
+)
+
+data class OpponentPreviewResult(
+    val present: Boolean,
+    val name: String,
+    val title: String,
+    val affiliation: String,
+    val powerTier: String,
+    val strength: Long,
+    val speed: Long,
+    val endurance: Long,
+    val intelligence: Long,
+    val experience: Long,
+    val note: String
 )
 
 data class NewsReportResult(
@@ -83,7 +101,8 @@ data class DmTurnResult(
     val characterUpdates: List<CharacterDeltaResult>,
     val relationshipUpdates: List<RelationshipDeltaResult>,
     val combatState: CombatUpdateResult,
-    val worldEconomicNews: NewsReportResult
+    val worldEconomicNews: NewsReportResult,
+    val opponentPreview: OpponentPreviewResult? = null
 )
 
 data class WorldEngineResult(
@@ -136,12 +155,18 @@ class AiDungeonMasterService {
                             "newInventoryItem" to Schema.string(description = "Item ganho ou saqueado, ou vazio."),
                             "skillProgressNote" to Schema.string(description = "Evolução gradual e justificada de habilidade ou treinamento, ou vazio."),
                             "energyDelta" to Schema.integer(description = "Variação de energia (-60 a +60). Esforço, combate e viagem gastam; descanso e sono recuperam. 0 se sem alteração."),
-                            "hungerDelta" to Schema.integer(description = "Variação de saciedade (-40 a +60). Tempo sem comer reduz (cerca de -10 por dia); comer aumenta. 0 se sem alteração.")
+                            "hungerDelta" to Schema.integer(description = "Variação de saciedade (-40 a +60). Tempo sem comer reduz (cerca de -10 por dia); comer aumenta. 0 se sem alteração."),
+                            "strengthGain" to Schema.integer(description = "Ganho de Força Física (0 a 2). Quase sempre 0; só com treino real, luta difícil ou descoberta."),
+                            "speedGain" to Schema.integer(description = "Ganho de Velocidade (0 a 2). Quase sempre 0."),
+                            "enduranceGain" to Schema.integer(description = "Ganho de Resistência (0 a 2). Quase sempre 0."),
+                            "intelligenceGain" to Schema.integer(description = "Ganho de Inteligência (0 a 2). Quase sempre 0."),
+                            "experienceGain" to Schema.integer(description = "Ganho extra de Experiência de Batalha (0 a 2). Quase sempre 0; o app já soma experiência ao fim das lutas.")
                         ),
                         optionalProperties = listOf(
                             "newLocation", "bountyReason", "wantedTitle",
                             "newAchievement", "newInventoryItem", "skillProgressNote",
-                            "energyDelta", "hungerDelta"
+                            "energyDelta", "hungerDelta",
+                            "strengthGain", "speedGain", "enduranceGain", "intelligenceGain", "experienceGain"
                         )
                     ),
                     description = "Atualizações aplicáveis aos personagens participantes."
@@ -189,9 +214,24 @@ class AiDungeonMasterService {
                         "bountyUpdatesSummary" to Schema.string(),
                         "playerTriggered" to Schema.boolean()
                     )
+                ),
+                "opponentPreview" to Schema.obj(
+                    properties = mapOf(
+                        "present" to Schema.boolean(description = "true quando um oponente de destaque está por perto, foi avistado, está prestes a ser enfrentado ou em combate com o grupo."),
+                        "name" to Schema.string(description = "Nome do oponente."),
+                        "title" to Schema.string(description = "Alcunha ou cargo do oponente."),
+                        "affiliation" to Schema.string(description = "Organização, tripulação ou bando do oponente."),
+                        "powerTier" to Schema.string(description = "Nível de poder (ex: Novato, Capitão, Comandante, Almirante)."),
+                        "strength" to Schema.integer(description = "Força estimada de 1 a 100, pelo anime/mangá (100 = Luffy Gear 5, 10 = Alvida)."),
+                        "speed" to Schema.integer(description = "Velocidade estimada de 1 a 100 (100 = Luffy Gear 5, 10 = Alvida)."),
+                        "endurance" to Schema.integer(description = "Resistência estimada de 1 a 100 (100 = Luffy Gear 5, 10 = Alvida)."),
+                        "intelligence" to Schema.integer(description = "Inteligência estimada de 1 a 100 (100 = Luffy Gear 5, 10 = Alvida)."),
+                        "experience" to Schema.integer(description = "Experiência de batalha estimada de 1 a 100 (100 = Luffy Gear 5, 10 = Alvida)."),
+                        "note" to Schema.string(description = "Uma frase curta justificando a estimativa com base no que o anime/mangá mostra.")
+                    )
                 )
             ),
-            optionalProperties = listOf("worldEconomicNews")
+            optionalProperties = listOf("worldEconomicNews", "opponentPreview")
         )
     }
 
@@ -268,8 +308,7 @@ class AiDungeonMasterService {
         playerInput: String,
         isOpeningTurn: Boolean,
         isCombatAction: Boolean,
-        vitals: Map<String, CharacterVitals> = emptyMap(),
-        recentMessages: List<AdventureEntry> = emptyList()
+        vitals: Map<String, CharacterVitals> = emptyMap()
     ): Result<DmTurnResult> {
         return try {
             val prompt = buildTurnPrompt(
@@ -282,8 +321,7 @@ class AiDungeonMasterService {
                 playerInput = playerInput,
                 isOpeningTurn = isOpeningTurn,
                 isCombatAction = isCombatAction,
-                vitals = vitals,
-                recentMessages = recentMessages
+                vitals = vitals
             )
             val response = withTimeout(TIMEOUT_MS) {
                 dmModel.generateContent(prompt)
@@ -335,17 +373,8 @@ class AiDungeonMasterService {
         playerInput: String,
         isOpeningTurn: Boolean,
         isCombatAction: Boolean,
-        vitals: Map<String, CharacterVitals> = emptyMap(),
-        recentMessages: List<AdventureEntry> = emptyList()
+        vitals: Map<String, CharacterVitals> = emptyMap()
     ): String = buildString {
-        fun placeKey(loc: String) = loc.substringBefore(" (").trim().lowercase()
-        val focus = activeCharacter
-        val sceneMates = if (focus == null || placeKey(focus.currentLocation).isBlank()) emptyList()
-        else participants.filter {
-            it.id != focus.id && placeKey(it.currentLocation) == placeKey(focus.currentLocation)
-        }
-        val others = participants.filter { it.id != focus?.id && it !in sceneMates }
-
         appendLine("=== CONTEXTO DA CAMPANHA ===")
         appendLine("Título: ${campaign.title}")
         appendLine("Período Canônico: ${campaign.era}")
@@ -415,46 +444,10 @@ class AiDungeonMasterService {
             appendLine()
         }
 
-        // ---- Perspectiva por personagem (cada jogador tem a sua própria narração) ----
-        if (focus != null && participants.size > 1) {
-            appendLine("=== REGRAS DE PERSPECTIVA (MUITO IMPORTANTE) ===")
-            appendLine("- Esta narração e as 'choices' são EXCLUSIVAMENTE para ${focus.fullName}. Narre só o que ele(a) vê, ouve e vive.")
-            if (sceneMates.isNotEmpty()) {
-                appendLine("- Estão NO MESMO LOCAL que ${focus.fullName}: ${sceneMates.joinToString { it.fullName }}. Podem aparecer na cena como personagens presentes (cena compartilhada), mas NÃO decida as ações deles; as 'choices' continuam sendo só de ${focus.fullName}.")
-            }
-            if (others.isNotEmpty()) {
-                appendLine("- Estão EM OUTROS LOCAIS (NÃO narre, NÃO dê choices a eles e NÃO os faça aparecer sem viagem plausível): ${others.joinToString { "${it.fullName} em ${it.currentLocation.ifBlank { "local desconhecido" }}" }}.")
-                appendLine("- O mundo é o mesmo: consequências grandes (batalhas, recompensas, incêndios, notícias) podem chegar aos outros como rumores, manchetes ou encontros futuros plausíveis.")
-            }
-            appendLine()
-
-            val focusId = focus.id
-            val mine = recentMessages
-                .filter { it.visibleTo.isEmpty() || focusId in it.visibleTo }
-                .takeLast(4)
-            if (mine.isNotEmpty()) {
-                appendLine("=== ÚLTIMAS CENAS DE ${focus.fullName.uppercase()} (continuidade) ===")
-                mine.forEach { m ->
-                    val who = if (m.role == "player") "Ação do jogador" else "Mestre"
-                    appendLine("- [$who] ${m.content.take(500)}")
-                }
-                appendLine()
-            }
-            val othersLog = others.mapNotNull { o ->
-                val last = recentMessages.lastOrNull { it.role != "player" && o.id in it.visibleTo }
-                last?.let { "- ${o.fullName}: ${it.content.take(300)}" }
-            }
-            if (othersLog.isNotEmpty()) {
-                appendLine("=== O QUE OS OUTROS PERSONAGENS VIVERAM (só para coerência do mundo; o foco NÃO sabe disso) ===")
-                othersLog.forEach { appendLine(it) }
-                appendLine()
-            }
-        }
-
         appendLine("=== INSTRUÇÃO DO TURNO ===")
         when {
             isOpeningTurn -> {
-                appendLine("INÍCIO DA AVENTURA: Crie a cena inicial detalhada APENAS para ${activeCharacter?.fullName ?: "o grupo"}${if (sceneMates.isNotEmpty()) " (e quem está com ele(a): ${sceneMates.joinToString { it.fullName }})" else ""} em sua localização inicial (${activeCharacter?.currentLocation?.ifBlank { activeCharacter?.birthIsland ?: "?" } ?: "?"}), respeitando o período escolhido e o cânone de One Piece. NÃO narre os personagens que estão em outros locais; a história deles é narrada separadamente. Estabeleça ganchos narrativos naturais e apresente opções claras de ação para ${activeCharacter?.fullName ?: "o grupo"}.")
+                appendLine("INÍCIO DA AVENTURA: Crie a cena inicial detalhada para os personagens participantes em suas respectivas ilhas de nascimento/localização inicial, respeitando o período escolhido e o cânone de One Piece. Se estiverem em mares ou ilhas diferentes, narre brevemente a situação inicial de cada um sem teleportá-los juntos; estabeleça ganchos narrativos naturais e apresente opções claras de ação para o personagem em foco (${activeCharacter?.fullName ?: "grupo"}).")
             }
             isCombatAction -> {
                 appendLine(rollDiceInstruction())
@@ -527,7 +520,12 @@ class AiDungeonMasterService {
                 newInventoryItem = c.optString("newInventoryItem").takeIf { it.isNotBlank() },
                 skillProgressNote = c.optString("skillProgressNote").takeIf { it.isNotBlank() },
                 energyDelta = c.optInt("energyDelta", 0).coerceIn(-100, 100),
-                hungerDelta = c.optInt("hungerDelta", 0).coerceIn(-100, 100)
+                hungerDelta = c.optInt("hungerDelta", 0).coerceIn(-100, 100),
+                strengthGain = c.optInt("strengthGain", 0).coerceIn(0, 2),
+                speedGain = c.optInt("speedGain", 0).coerceIn(0, 2),
+                enduranceGain = c.optInt("enduranceGain", 0).coerceIn(0, 2),
+                intelligenceGain = c.optInt("intelligenceGain", 0).coerceIn(0, 2),
+                experienceGain = c.optInt("experienceGain", 0).coerceIn(0, 2)
             )
         }
 
@@ -577,6 +575,25 @@ class AiDungeonMasterService {
             playerTriggered = newsObj.optBoolean("playerTriggered", true)
         )
 
+        val previewObj = obj.optJSONObject("opponentPreview")
+        val opponentPreview = if (previewObj != null && previewObj.optBoolean("present", false)) {
+            OpponentPreviewResult(
+                present = true,
+                name = previewObj.optString("name", ""),
+                title = previewObj.optString("title", ""),
+                affiliation = previewObj.optString("affiliation", ""),
+                powerTier = previewObj.optString("powerTier", ""),
+                strength = previewObj.optLong("strength", 10L).coerceIn(1L, 100L),
+                speed = previewObj.optLong("speed", 10L).coerceIn(1L, 100L),
+                endurance = previewObj.optLong("endurance", 10L).coerceIn(1L, 100L),
+                intelligence = previewObj.optLong("intelligence", 10L).coerceIn(1L, 100L),
+                experience = previewObj.optLong("experience", 10L).coerceIn(1L, 100L),
+                note = previewObj.optString("note", "")
+            )
+        } else {
+            null
+        }
+
         return DmTurnResult(
             narration = obj.optString("narration", "Os ventos sopram sobre o oceano..."),
             speakerName = obj.optString("speakerName", "Mestre da Grand Line"),
@@ -591,7 +608,8 @@ class AiDungeonMasterService {
             characterUpdates = charUpdates,
             relationshipUpdates = relUpdates,
             combatState = combatState,
-            worldEconomicNews = newsResult
+            worldEconomicNews = newsResult,
+            opponentPreview = opponentPreview
         )
     }
 
@@ -649,6 +667,8 @@ REGRAS INVIOLÁVEIS DE FIDELIDADE AO UNIVERSO DE ONE PIECE:
 9. DIFICULDADE E CONSEQUÊNCIAS: O jogador NÃO tem direito a sucesso. Respeite sempre o RESULTADO DO DADO recebido. Falhas devem ter consequências reais e duradouras: ferimentos, perda de itens, recompensa aumentada, inimigos novos, aliados traídos, captura ou até morte. Nunca resgate o jogador de graça, nunca dê segunda chance automática e não suavize resultados ruins. Ações ousadas e ações contra inimigos mais fortes devem falhar com frequência.
 10. ENERGIA E FOME: Cada personagem tem Energia e Saciedade (0 a 100, informadas na ficha). Atualize energyDelta e hungerDelta em characterUpdates: esforço, combate e viagem longa gastam energia; descanso e sono recuperam. A cada dia sem comer a saciedade cai cerca de 10 pontos; comer restaura. Com energia ou saciedade abaixo de 20 o personagem sofre penalidades reais (cansaço, fraqueza, desmaio).
 11. FIM DE COMBATE: No turno em que o combate TERMINA (combatActive = false), preencha combatState.combatOutcome com 'Vitória' (inimigo derrotado), 'Derrota' (personagem derrotado ou capturado) ou 'Empate' (fuga ou luta interrompida/incompleta). Nos outros turnos deixe vazio.
+12. OPONENTE À VISTA: Quando um oponente de destaque (canônico ou original) estiver por perto, for avistado, estiver prestes a ser enfrentado ou em combate com o grupo, preencha opponentPreview com present = true e estatísticas ESTIMADAS de 1 a 100 com base no anime/mangá (100 = Luffy Gear 5, o topo absoluto da série; 10 = Alvida, ameaça mínima). Estime apenas pelo que o anime/mangá mostra do oponente (feitos, lutas, habilidades), sem comparar com os personagens criados pelo jogador, cujos status o próprio jogador define. Para oponentes originais criados na história, estime pelo nível de poder deles na mesma escala. Justifique em uma frase na nota. Repita o campo a cada turno enquanto o oponente estiver por perto; quando ele não estiver mais por perto, omita o campo.
+13. EVOLUÇÃO: Os personagens evoluem lentamente com lutas difíceis, treino e jornada. Use strengthGain, speedGain, enduranceGain, intelligenceGain e experienceGain em characterUpdates (0 a 2 pontos por atributo; na grande maioria dos turnos tudo 0) apenas quando houver motivo claro: treino real, luta difícil, descoberta importante ou sobrevivência a um grande perigo. Nunca conceda saltos de poder. Explique a evolução em skillProgressNote. O app já soma experiência automaticamente ao fim das lutas e a cada 10 turnos de jornada, então não duplique isso.
 """
 
 private const val WORLD_ENGINE_SYSTEM_PROMPT = """
