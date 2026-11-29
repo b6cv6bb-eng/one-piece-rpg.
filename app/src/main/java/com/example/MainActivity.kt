@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             GrandLineTheme {
-                Text("GRAND LINE ABRIU!")
+                GrandLineAppRoot()
             }
         }
     }
