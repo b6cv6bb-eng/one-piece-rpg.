@@ -104,6 +104,7 @@ service cloud.firestore {
              (!('speakerName' in data) || (data.speakerName is string && data.speakerName.size() <= 100)) &&
              data.content is string && data.content.size() >= 1 && data.content.size() <= 12000 &&
              (!('choices' in data) || isValidStringList(data.choices, 8)) &&
+             (!('visibleTo' in data) || isValidStringList(data.visibleTo, 20)) &&
              (!('consequenceBadge' in data) || (data.consequenceBadge is string && data.consequenceBadge.size() <= 300)) &&
              (!('turnNumber' in data) || (data.turnNumber is int && data.turnNumber >= 0 && data.turnNumber <= 100000));
     }
@@ -226,7 +227,7 @@ service cloud.firestore {
                          incoming().keys().hasAll(['userId', 'campaignId', 'role', 'content', 'createdAt']) &&
                          incoming().keys().hasOnly([
                            'userId', 'campaignId', 'role', 'speakerName', 'content',
-                           'choices', 'consequenceBadge', 'turnNumber', 'createdAt'
+                           'choices', 'consequenceBadge', 'turnNumber', 'visibleTo', 'createdAt'
                          ]) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          isValidAdventureEntry(incoming(), campaignId);
