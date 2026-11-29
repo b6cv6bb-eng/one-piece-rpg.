@@ -1,6 +1,7 @@
 package com.example.ai
 
 import android.util.Log
+import com.example.data.CharacterVitals
 import com.example.model.Campaign
 import com.example.model.CharacterSheet
 import com.example.model.HistoryLogEntry
@@ -29,7 +30,9 @@ data class CharacterDeltaResult(
     val wantedTitle: String?,
     val newAchievement: String?,
     val newInventoryItem: String?,
-    val skillProgressNote: String?
+    val skillProgressNote: String?,
+    val energyDelta: Int = 0,
+    val hungerDelta: Int = 0
 )
 
 data class RelationshipDeltaResult(
@@ -50,7 +53,8 @@ data class CombatUpdateResult(
     val enemyAbilities: String,
     val environmentFactors: String,
     val tacticalSummary: String,
-    val combatOptions: List<String>
+    val combatOptions: List<String>,
+    val outcome: String = ""
 )
 
 data class NewsReportResult(
@@ -94,7 +98,7 @@ class AiDungeonMasterService {
 
     companion object {
         private const val TAG = "AiDungeonMaster"
-        private const val MODEL_NAME = "gemini-3.5-flash"
+        private const val MODEL_NAME = "gemini-3.6-flash"
         private const val TIMEOUT_MS = 120_000L
     }
 
@@ -129,11 +133,14 @@ class AiDungeonMasterService {
                             "wantedTitle" to Schema.string(description = "Alcunha no cartaz de procurado se ganhou nova fama, senão vazio."),
                             "newAchievement" to Schema.string(description = "Conquista relevante obtida nesta cena, ou vazio."),
                             "newInventoryItem" to Schema.string(description = "Item ganho ou saqueado, ou vazio."),
-                            "skillProgressNote" to Schema.string(description = "Evolução gradual e justificada de habilidade ou treinamento, ou vazio.")
+                            "skillProgressNote" to Schema.string(description = "Evolução gradual e justificada de habilidade ou treinamento, ou vazio."),
+                            "energyDelta" to Schema.integer(description = "Variação de energia (-60 a +60). Esforço, combate e viagem gastam; descanso e sono recuperam. 0 se sem alteração."),
+                            "hungerDelta" to Schema.integer(description = "Variação de saciedade (-40 a +60). Tempo sem comer reduz (cerca de -10 por dia); comer aumenta. 0 se sem alteração.")
                         ),
                         optionalProperties = listOf(
                             "newLocation", "bountyReason", "wantedTitle",
-                            "newAchievement", "newInventoryItem", "skillProgressNote"
+                            "newAchievement", "newInventoryItem", "skillProgressNote",
+                            "energyDelta", "hungerDelta"
                         )
                     ),
                     description = "Atualizações aplicáveis aos personagens participantes."
@@ -163,8 +170,10 @@ class AiDungeonMasterService {
                         "enemyAbilities" to Schema.string(),
                         "environmentFactors" to Schema.string(),
                         "tacticalSummary" to Schema.string(),
-                        "combatOptions" to Schema.array(items = Schema.string())
-                    )
+                        "combatOptions" to Schema.array(items = Schema.string()),
+                        "combatOutcome" to Schema.string(description = "Preencha SOMENTE no turno em que o combate TERMINA: 'Vitória', 'Derrota' ou 'Empate' (fuga ou luta interrompida). Nos outros turnos deixe vazio.")
+                    ),
+                    optionalProperties = listOf("combatOutcome")
                 ),
                 "worldEconomicNews" to Schema.obj(
                     properties = mapOf(
@@ -257,7 +266,8 @@ class AiDungeonMasterService {
         recentNews: List<WorldNewsReport>,
         playerInput: String,
         isOpeningTurn: Boolean,
-        isCombatAction: Boolean
+        isCombatAction: Boolean,
+        vitals: Map<String, CharacterVitals> = emptyMap()
     ): Result<DmTurnResult> {
         return try {
             val prompt = buildTurnPrompt(
@@ -269,7 +279,8 @@ class AiDungeonMasterService {
                 recentNews = recentNews,
                 playerInput = playerInput,
                 isOpeningTurn = isOpeningTurn,
-                isCombatAction = isCombatAction
+                isCombatAction = isCombatAction,
+                vitals = vitals
             )
             val response = withTimeout(TIMEOUT_MS) {
                 dmModel.generateContent(prompt)
@@ -320,7 +331,8 @@ class AiDungeonMasterService {
         recentNews: List<WorldNewsReport>,
         playerInput: String,
         isOpeningTurn: Boolean,
-        isCombatAction: Boolean
+        isCombatAction: Boolean,
+        vitals: Map<String, CharacterVitals> = emptyMap()
     ): String = buildString {
         appendLine("=== CONTEXTO DA CAMPANHA ===")
         appendLine("Título: ${campaign.title}")
@@ -345,6 +357,8 @@ class AiDungeonMasterService {
             appendLine("  Atributos: Força=${c.strength}, Vel=${c.speed}, Resist=${c.endurance}, Int=${c.intelligence}, Exp=${c.battleExperience}")
             appendLine("  Personalidade=${c.personality} | Sonhos=${c.dreamsAndGoals}")
             appendLine("  Habilidades=${c.skillsSummary}")
+            val v = vitals[c.id]
+            appendLine("  Energia=${v?.energy ?: 100}% | Saciedade (100=alimentado, 0=faminto)=${v?.satiety ?: 100}%")
             if (c.inventory.isNotEmpty()) appendLine("  Inventário=${c.inventory.joinToString(", ")}")
             if (c.achievements.isNotEmpty()) appendLine("  Conquistas=${c.achievements.take(5).joinToString("; ")}")
         }
@@ -463,7 +477,9 @@ class AiDungeonMasterService {
                 wantedTitle = c.optString("wantedTitle").takeIf { it.isNotBlank() },
                 newAchievement = c.optString("newAchievement").takeIf { it.isNotBlank() },
                 newInventoryItem = c.optString("newInventoryItem").takeIf { it.isNotBlank() },
-                skillProgressNote = c.optString("skillProgressNote").takeIf { it.isNotBlank() }
+                skillProgressNote = c.optString("skillProgressNote").takeIf { it.isNotBlank() },
+                energyDelta = c.optInt("energyDelta", 0).coerceIn(-100, 100),
+                hungerDelta = c.optInt("hungerDelta", 0).coerceIn(-100, 100)
             )
         }
 
@@ -497,7 +513,8 @@ class AiDungeonMasterService {
             enemyAbilities = combatObj.optString("enemyAbilities", ""),
             environmentFactors = combatObj.optString("environmentFactors", ""),
             tacticalSummary = combatObj.optString("tacticalSummary", ""),
-            combatOptions = combatOpts
+            combatOptions = combatOpts,
+            outcome = combatObj.optString("combatOutcome", "")
         )
 
         val newsObj = obj.optJSONObject("worldEconomicNews") ?: JSONObject()
@@ -582,6 +599,8 @@ REGRAS INVIOLÁVEIS DE FIDELIDADE AO UNIVERSO DE ONE PIECE:
 7. MOTOR DE EVENTOS MUNDIAIS E RECOMPENSAS: Sempre que um personagem cometer crimes contra a Marinha/Governo Mundial, causar grande incidente em uma ilha ou derrotar um alvo notório, atualize bountyDelta (>0), bountyReason e wantedTitle (se apropriado), e publique uma edição do Jornal Econômico Mundial (worldEconomicNews.shouldPublish = true) assinada pelo estilo dramático de Morgans!
 8. NUNCA contradiga as fichas nem invente atributos não estabelecidos. Sempre mantenha continuidade na memória persistente.
 9. DIFICULDADE E CONSEQUÊNCIAS: O jogador NÃO tem direito a sucesso. Respeite sempre o RESULTADO DO DADO recebido. Falhas devem ter consequências reais e duradouras: ferimentos, perda de itens, recompensa aumentada, inimigos novos, aliados traídos, captura ou até morte. Nunca resgate o jogador de graça, nunca dê segunda chance automática e não suavize resultados ruins. Ações ousadas e ações contra inimigos mais fortes devem falhar com frequência.
+10. ENERGIA E FOME: Cada personagem tem Energia e Saciedade (0 a 100, informadas na ficha). Atualize energyDelta e hungerDelta em characterUpdates: esforço, combate e viagem longa gastam energia; descanso e sono recuperam. A cada dia sem comer a saciedade cai cerca de 10 pontos; comer restaura. Com energia ou saciedade abaixo de 20 o personagem sofre penalidades reais (cansaço, fraqueza, desmaio).
+11. FIM DE COMBATE: No turno em que o combate TERMINA (combatActive = false), preencha combatState.combatOutcome com 'Vitória' (inimigo derrotado), 'Derrota' (personagem derrotado ou capturado) ou 'Empate' (fuga ou luta interrompida/incompleta). Nos outros turnos deixe vazio.
 """
 
 private const val WORLD_ENGINE_SYSTEM_PROMPT = """
