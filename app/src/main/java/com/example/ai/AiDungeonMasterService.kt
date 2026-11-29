@@ -2,6 +2,7 @@ package com.example.ai
 
 import android.util.Log
 import com.example.data.CharacterVitals
+import com.example.model.AdventureEntry
 import com.example.model.Campaign
 import com.example.model.CharacterSheet
 import com.example.model.HistoryLogEntry
@@ -267,7 +268,8 @@ class AiDungeonMasterService {
         playerInput: String,
         isOpeningTurn: Boolean,
         isCombatAction: Boolean,
-        vitals: Map<String, CharacterVitals> = emptyMap()
+        vitals: Map<String, CharacterVitals> = emptyMap(),
+        recentMessages: List<AdventureEntry> = emptyList()
     ): Result<DmTurnResult> {
         return try {
             val prompt = buildTurnPrompt(
@@ -280,7 +282,8 @@ class AiDungeonMasterService {
                 playerInput = playerInput,
                 isOpeningTurn = isOpeningTurn,
                 isCombatAction = isCombatAction,
-                vitals = vitals
+                vitals = vitals,
+                recentMessages = recentMessages
             )
             val response = withTimeout(TIMEOUT_MS) {
                 dmModel.generateContent(prompt)
@@ -332,8 +335,17 @@ class AiDungeonMasterService {
         playerInput: String,
         isOpeningTurn: Boolean,
         isCombatAction: Boolean,
-        vitals: Map<String, CharacterVitals> = emptyMap()
+        vitals: Map<String, CharacterVitals> = emptyMap(),
+        recentMessages: List<AdventureEntry> = emptyList()
     ): String = buildString {
+        fun placeKey(loc: String) = loc.substringBefore(" (").trim().lowercase()
+        val focus = activeCharacter
+        val sceneMates = if (focus == null || placeKey(focus.currentLocation).isBlank()) emptyList()
+        else participants.filter {
+            it.id != focus.id && placeKey(it.currentLocation) == placeKey(focus.currentLocation)
+        }
+        val others = participants.filter { it.id != focus?.id && it !in sceneMates }
+
         appendLine("=== CONTEXTO DA CAMPANHA ===")
         appendLine("Título: ${campaign.title}")
         appendLine("Período Canônico: ${campaign.era}")
@@ -403,10 +415,46 @@ class AiDungeonMasterService {
             appendLine()
         }
 
+        // ---- Perspectiva por personagem (cada jogador tem a sua própria narração) ----
+        if (focus != null && participants.size > 1) {
+            appendLine("=== REGRAS DE PERSPECTIVA (MUITO IMPORTANTE) ===")
+            appendLine("- Esta narração e as 'choices' são EXCLUSIVAMENTE para ${focus.fullName}. Narre só o que ele(a) vê, ouve e vive.")
+            if (sceneMates.isNotEmpty()) {
+                appendLine("- Estão NO MESMO LOCAL que ${focus.fullName}: ${sceneMates.joinToString { it.fullName }}. Podem aparecer na cena como personagens presentes (cena compartilhada), mas NÃO decida as ações deles; as 'choices' continuam sendo só de ${focus.fullName}.")
+            }
+            if (others.isNotEmpty()) {
+                appendLine("- Estão EM OUTROS LOCAIS (NÃO narre, NÃO dê choices a eles e NÃO os faça aparecer sem viagem plausível): ${others.joinToString { "${it.fullName} em ${it.currentLocation.ifBlank { "local desconhecido" }}" }}.")
+                appendLine("- O mundo é o mesmo: consequências grandes (batalhas, recompensas, incêndios, notícias) podem chegar aos outros como rumores, manchetes ou encontros futuros plausíveis.")
+            }
+            appendLine()
+
+            val focusId = focus.id
+            val mine = recentMessages
+                .filter { it.visibleTo.isEmpty() || focusId in it.visibleTo }
+                .takeLast(4)
+            if (mine.isNotEmpty()) {
+                appendLine("=== ÚLTIMAS CENAS DE ${focus.fullName.uppercase()} (continuidade) ===")
+                mine.forEach { m ->
+                    val who = if (m.role == "player") "Ação do jogador" else "Mestre"
+                    appendLine("- [$who] ${m.content.take(500)}")
+                }
+                appendLine()
+            }
+            val othersLog = others.mapNotNull { o ->
+                val last = recentMessages.lastOrNull { it.role != "player" && o.id in it.visibleTo }
+                last?.let { "- ${o.fullName}: ${it.content.take(300)}" }
+            }
+            if (othersLog.isNotEmpty()) {
+                appendLine("=== O QUE OS OUTROS PERSONAGENS VIVERAM (só para coerência do mundo; o foco NÃO sabe disso) ===")
+                othersLog.forEach { appendLine(it) }
+                appendLine()
+            }
+        }
+
         appendLine("=== INSTRUÇÃO DO TURNO ===")
         when {
             isOpeningTurn -> {
-                appendLine("INÍCIO DA AVENTURA: Crie a cena inicial detalhada para os personagens participantes em suas respectivas ilhas de nascimento/localização inicial, respeitando o período escolhido e o cânone de One Piece. Se estiverem em mares ou ilhas diferentes, narre brevemente a situação inicial de cada um sem teleportá-los juntos; estabeleça ganchos narrativos naturais e apresente opções claras de ação para o personagem em foco (${activeCharacter?.fullName ?: "grupo"}).")
+                appendLine("INÍCIO DA AVENTURA: Crie a cena inicial detalhada APENAS para ${activeCharacter?.fullName ?: "o grupo"}${if (sceneMates.isNotEmpty()) " (e quem está com ele(a): ${sceneMates.joinToString { it.fullName }})" else ""} em sua localização inicial (${activeCharacter?.currentLocation?.ifBlank { activeCharacter?.birthIsland ?: "?" } ?: "?"}), respeitando o período escolhido e o cânone de One Piece. NÃO narre os personagens que estão em outros locais; a história deles é narrada separadamente. Estabeleça ganchos narrativos naturais e apresente opções claras de ação para ${activeCharacter?.fullName ?: "o grupo"}.")
             }
             isCombatAction -> {
                 appendLine(rollDiceInstruction())
