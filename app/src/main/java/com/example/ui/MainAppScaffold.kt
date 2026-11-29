@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
@@ -68,6 +69,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.ai.AiDungeonMasterService
 import com.example.data.RpgRepository
+import com.example.data.StatusRepository
 import com.example.firebase.signOut
 import com.example.model.Campaign
 import com.example.model.CharacterSheet
@@ -81,6 +83,7 @@ import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NewsScreen
 import com.example.ui.screens.RelationshipsScreen
+import com.example.ui.screens.StatusScreen
 import com.example.ui.screens.WorldMapScreen
 import com.example.ui.theme.BountyGold
 import com.example.ui.theme.DeepOcean
@@ -107,7 +110,8 @@ fun MainAppScaffold(currentUserId: String) {
                 GrandLineViewModel(
                     repository = RpgRepository(db),
                     aiService = AiDungeonMasterService(),
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    statusRepository = StatusRepository(db)
                 )
             }
         }
@@ -120,6 +124,8 @@ fun MainAppScaffold(currentUserId: String) {
     val relationshipsState by viewModel.relationshipsState.collectAsStateWithLifecycle()
     val historyState by viewModel.historyState.collectAsStateWithLifecycle()
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
+    val combatRecordsState by viewModel.combatRecordsState.collectAsStateWithLifecycle()
+    val vitalsState by viewModel.vitalsState.collectAsStateWithLifecycle()
     val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
@@ -137,6 +143,11 @@ fun MainAppScaffold(currentUserId: String) {
     val relationships = (relationshipsState as? DataUiState.Success)?.data ?: emptyList()
     val history = (historyState as? DataUiState.Success)?.data ?: emptyList()
     val news = (newsState as? DataUiState.Success)?.data ?: emptyList()
+    val combatRecords = (combatRecordsState as? DataUiState.Success)?.data ?: emptyList()
+    val vitals = (vitalsState as? DataUiState.Success)?.data ?: emptyMap()
+    val statusLoadError = listOf(combatRecordsState, vitalsState)
+        .filterIsInstance<DataUiState.Error>()
+        .firstOrNull()?.message
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -167,6 +178,7 @@ fun MainAppScaffold(currentUserId: String) {
     )
 
     val secondarySubAreas = listOf(
+        AppDestination.STATUS to Icons.Filled.Favorite,
         AppDestination.COMBAT to Icons.Filled.SportsMma,
         AppDestination.RELATIONSHIPS to Icons.Filled.Groups,
         AppDestination.HISTORY to Icons.AutoMirrored.Filled.MenuBook,
@@ -200,7 +212,7 @@ fun MainAppScaffold(currentUserId: String) {
                             titleContentColor = MaterialTheme.colorScheme.onSurface
                         )
                     )
-                    // Quick-access strip for Combate, Relacionamentos, Histórico, Notícias on compact screens
+                    // Quick-access strip for Status, Combate, Relacionamentos, Histórico, Notícias on compact screens
                     if (!useRail) {
                         Surface(color = GrandNavy) {
                             LazyRow(
@@ -362,6 +374,15 @@ fun MainAppScaffold(currentUserId: String) {
                                     onSendAction = { action -> viewModel.sendPlayerAction(action, isCombatAction = false) },
                                     onOpenCombat = { navigateTo(AppDestination.COMBAT) },
                                     onGoToCampaigns = { navigateTo(AppDestination.CAMPAIGNS) }
+                                )
+                            }
+                            composable(AppDestination.STATUS.route) {
+                                StatusScreen(
+                                    campaign = activeCampaign,
+                                    participants = participants,
+                                    vitals = vitals,
+                                    combatRecords = combatRecords,
+                                    loadError = statusLoadError
                                 )
                             }
                             composable(AppDestination.COMBAT.route) {
