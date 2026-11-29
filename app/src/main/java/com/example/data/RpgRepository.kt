@@ -316,7 +316,8 @@ class RpgRepository(
         content: String,
         choices: List<String>,
         consequenceBadge: String,
-        turnNumber: Long
+        turnNumber: Long,
+        visibleTo: List<String> = emptyList()
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauth"}/campaigns/$campaignId/messages"
         return try {
@@ -334,6 +335,7 @@ class RpgRepository(
                     "choices" to choices.take(8),
                     "consequenceBadge" to consequenceBadge.take(300),
                     "turnNumber" to turnNumber.coerceIn(0L, 100000L),
+                    "visibleTo" to visibleTo.take(20),
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
