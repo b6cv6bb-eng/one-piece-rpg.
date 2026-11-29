@@ -6,6 +6,7 @@ enum class AppDestination(val route: String, val label: String) {
     CHARACTERS("characters", "Personagens"),
     CAMPAIGNS("campaigns", "Campanhas"),
     WORLD("world", "Mundo"),
+    STATUS("status", "Status"),
     COMBAT("combat", "Combate"),
     RELATIONSHIPS("relationships", "Relacionamentos"),
     HISTORY("history", "Histórico"),
