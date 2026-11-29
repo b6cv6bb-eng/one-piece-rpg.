@@ -81,10 +81,6 @@ fun StatusScreen(
         return
     }
 
-    val wins = combatRecords.count { it.outcome == "Vitória" }
-    val losses = combatRecords.count { it.outcome == "Derrota" }
-    val draws = combatRecords.size - wins - losses
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -123,47 +119,65 @@ fun StatusScreen(
                 )
             }
         } else {
-            items(participants, key = { it.id }) { character ->
-                CharacterStatusCard(character = character, vital = vitals[character.id])
-            }
-        }
+            // Cada personagem tem o seu próprio cartão, placar de lutas e lista de oponentes
+            participants.forEach { character ->
+                val records = combatRecords.filter {
+                    it.characterName.trim().equals(character.fullName.trim(), ignoreCase = true)
+                }
+                val wins = records.count { it.outcome == "Vitória" }
+                val losses = records.count { it.outcome == "Derrota" }
+                val draws = records.size - wins - losses
 
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Placar de Lutas", style = MaterialTheme.typography.titleMedium, color = BountyGold)
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        ScoreColumn(modifier = Modifier.weight(1f), value = wins, label = "Vitórias", color = EmeraldVictory)
-                        ScoreColumn(modifier = Modifier.weight(1f), value = losses, label = "Derrotas", color = PirateCrimson)
-                        ScoreColumn(modifier = Modifier.weight(1f), value = draws, label = "Empates", color = BountyGold)
+                item(key = "status_${character.id}") {
+                    CharacterStatusCard(character = character, vital = vitals[character.id])
+                }
+
+                item(key = "score_${character.id}") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "Placar de Lutas — ${character.firstName}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = BountyGold
+                            )
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                ScoreColumn(modifier = Modifier.weight(1f), value = wins, label = "Vitórias", color = EmeraldVictory)
+                                ScoreColumn(modifier = Modifier.weight(1f), value = losses, label = "Derrotas", color = PirateCrimson)
+                                ScoreColumn(modifier = Modifier.weight(1f), value = draws, label = "Empates", color = BountyGold)
+                            }
+                            Text(
+                                "Total de lutas: ${records.size} • Empate = fuga ou luta incompleta",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
+                }
+
+                item(key = "opp_title_${character.id}") {
                     Text(
-                        "Total de lutas: ${combatRecords.size} • Empate = fuga ou luta incompleta",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        "Oponentes Enfrentados — ${character.firstName}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = BountyGold
                     )
                 }
-            }
-        }
 
-        item {
-            Text("Oponentes Enfrentados", style = MaterialTheme.typography.titleMedium, color = BountyGold)
-        }
-
-        if (combatRecords.isEmpty()) {
-            item {
-                Text(
-                    "Nenhuma luta registrada ainda. Quando um combate terminar, o oponente e o resultado aparecem aqui.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            items(combatRecords, key = { it.id }) { record ->
-                OpponentCard(record)
+                if (records.isEmpty()) {
+                    item(key = "opp_empty_${character.id}") {
+                        Text(
+                            "Nenhuma luta registrada ainda. Quando um combate terminar, o oponente e o resultado aparecem aqui.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    items(records, key = { "opp_${character.id}_${it.id}" }) { record ->
+                        OpponentCard(record)
+                    }
+                }
             }
         }
     }
