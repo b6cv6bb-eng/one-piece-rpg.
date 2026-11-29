@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.SportsMma
@@ -32,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,7 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.AdventureEntry
@@ -72,20 +76,11 @@ fun AdventureScreen(
 ) {
     var customAction by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val clipboard = LocalClipboardManager.current
 
-    // Cada personagem tem a sua própria história: só mostramos as mensagens que ele enxerga.
-    // Mensagens antigas (sem visibleTo) continuam aparecendo para todos.
-    val focusId = participants.firstOrNull { it.id == campaign?.activeCharacterId }?.id
-        ?: participants.firstOrNull()?.id
-    val visibleMessages = if (focusId == null) messages
-    else messages.filter { it.visibleTo.isEmpty() || focusId in it.visibleTo }
-
-    // As opções vêm da última narração DESTE personagem (não mais da campanha inteira)
-    val activeChoices = visibleMessages.lastOrNull { it.role != "player" }?.choices ?: emptyList()
-
-    LaunchedEffect(visibleMessages.size, focusId) {
-        if (visibleMessages.isNotEmpty()) {
-            listState.animateScrollToItem(visibleMessages.size - 1)
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.size - 1)
         }
     }
 
@@ -185,9 +180,20 @@ fun AdventureScreen(
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(visibleMessages, key = { it.id }) { entry ->
+            items(messages, key = { it.id }) { entry ->
                 val isPlayer = entry.role == "player"
                 val isCombat = entry.role == "combat"
+                // Copiar: balão do jogador copia só a ação; resposta do Mestre copia o turno inteiro (ação + narração)
+                val copyText = if (isPlayer) {
+                    entry.content
+                } else {
+                    messages
+                        .filter { it.turnNumber == entry.turnNumber }
+                        .joinToString("\n\n") { m ->
+                            "${m.speakerName.ifBlank { if (m.role == "player") "Jogador" else "Mestre" }}: ${m.content}"
+                        }
+                        .ifBlank { entry.content }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = if (isPlayer) Arrangement.End else Arrangement.Start
@@ -233,16 +239,29 @@ fun AdventureScreen(
                                         color = if (isPlayer) SeaTeal else BountyGold
                                     )
                                 }
-                                if (entry.consequenceBadge.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = BountyGold.copy(alpha = 0.15f)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (entry.consequenceBadge.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = BountyGold.copy(alpha = 0.15f)
+                                        ) {
+                                            Text(
+                                                text = entry.consequenceBadge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = BountyGold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { clipboard.setText(AnnotatedString(copyText)) },
+                                        modifier = Modifier.size(32.dp)
                                     ) {
-                                        Text(
-                                            text = entry.consequenceBadge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = BountyGold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = "Copiar mensagem",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -286,15 +305,15 @@ fun AdventureScreen(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (activeChoices.isNotEmpty() && !aiBusy) {
+                if (campaign.activeChoices.isNotEmpty() && !aiBusy) {
                     Text(
                         text = "O que ${activeCharacter?.firstName ?: "você"} deseja fazer?",
                         style = MaterialTheme.typography.labelLarge,
                         color = BountyGold
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(activeChoices.size) { index ->
-                            val choiceText = activeChoices[index]
+                        items(campaign.activeChoices.size) { index ->
+                            val choiceText = campaign.activeChoices[index]
                             OutlinedButton(
                                 onClick = { onSendAction(choiceText) },
                                 enabled = !aiBusy,
