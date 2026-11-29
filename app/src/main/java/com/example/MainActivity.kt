@@ -1,7 +1,9 @@
 package com.example
 
-import androidx.compose.material3.Text
-import android.util.Log
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,8 +11,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.firebase.authStateFlow
 import com.example.firebase.configureAppCheck
 import com.example.ui.MainAppScaffold
 import com.example.ui.screens.AuthScreen
@@ -47,6 +47,28 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun GrandLineAppRoot() {
-    AuthScreen(onAuthSuccess = {})
+fun GrandLineAppRoot(auth: FirebaseAuth = Firebase.auth) {
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+
+        auth.addAuthStateListener(listener)
+
+        onDispose {
+            auth.removeAuthStateListener(listener)
+        }
+    }
+
+    val user = currentUser
+
+    if (user == null) {
+        AuthScreen(onAuthSuccess = {})
+    } else {
+        key(user.uid) {
+            MainAppScaffold(currentUserId = user.uid)
+        }
+    }
 }
