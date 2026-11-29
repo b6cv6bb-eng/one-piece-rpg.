@@ -6,7 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.AiDungeonMasterService
 import com.example.ai.CharacterDeltaResult
 import com.example.ai.DmTurnResult
+import com.example.data.CharacterVitals
+import com.example.data.CombatRecord
 import com.example.data.RpgRepository
+import com.example.data.StatusRepository
 import com.example.model.AdventureEntry
 import com.example.model.Campaign
 import com.example.model.CharacterSheet
@@ -39,7 +42,8 @@ sealed interface DataUiState<out T> {
 class GrandLineViewModel(
     private val repository: RpgRepository,
     private val aiService: AiDungeonMasterService,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val statusRepository: StatusRepository? = null
 ) : ViewModel() {
 
     companion object {
@@ -103,6 +107,20 @@ class GrandLineViewModel(
             if (campId.isNullOrBlank()) flowOf(emptyList())
             else repository.observeWorldNews(currentUserId, campId)
         }.toSafeUiState("notícias")
+
+    val combatRecordsState: StateFlow<DataUiState<List<CombatRecord>>> =
+        _selectedCampaignId.flatMapLatest { campId ->
+            val repo = statusRepository
+            if (campId.isNullOrBlank() || repo == null) flowOf(emptyList<CombatRecord>())
+            else repo.observeCombatRecords(currentUserId, campId)
+        }.toSafeUiState("lutas")
+
+    val vitalsState: StateFlow<DataUiState<Map<String, CharacterVitals>>> =
+        _selectedCampaignId.flatMapLatest { campId ->
+            val repo = statusRepository
+            if (campId.isNullOrBlank() || repo == null) flowOf(emptyMap<String, CharacterVitals>())
+            else repo.observeVitals(currentUserId, campId)
+        }.toSafeUiState("energia e fome")
 
     private val _aiBusy = MutableStateFlow(false)
     val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
@@ -301,6 +319,7 @@ class GrandLineViewModel(
         val relationships = (relationshipsState.value as? DataUiState.Success)?.data ?: emptyList()
         val recentHistory = (historyState.value as? DataUiState.Success)?.data ?: emptyList()
         val recentNews = (newsState.value as? DataUiState.Success)?.data ?: emptyList()
+        val vitals = (vitalsState.value as? DataUiState.Success)?.data ?: emptyMap()
 
         viewModelScope.launch {
             _aiBusy.value = true
@@ -325,7 +344,8 @@ class GrandLineViewModel(
                     recentNews = recentNews,
                     playerInput = trimmed,
                     isOpeningTurn = false,
-                    isCombatAction = isCombatAction
+                    isCombatAction = isCombatAction,
+                    vitals = vitals
                 )
 
                 aiResult.onSuccess { dm ->
@@ -365,6 +385,14 @@ class GrandLineViewModel(
 
         // 2. Apply character updates (location, health, status, bounty posters, inventory, achievements)
         applyCharacterDeltas(participants, dm.characterUpdates, nextWorldDay)
+
+        // 2b. Apply energy and hunger updates
+        applyVitalDeltas(campaign.id, dm.characterUpdates)
+
+        // 2c. Register finished combat (win / loss / draw)
+        if (campaign.combatActive && !dm.combatState.combatActive) {
+            recordCombatResult(campaign, participants, dm, nextTurn, nextWorldDay)
+        }
 
         // 3. Apply relationship updates
         val currentRels = (relationshipsState.value as? DataUiState.Success)?.data ?: emptyList()
@@ -480,6 +508,54 @@ class GrandLineViewModel(
                 )
             }
         }
+    }
+
+    private suspend fun applyVitalDeltas(
+        campaignId: String,
+        updates: List<CharacterDeltaResult>
+    ) {
+        val repo = statusRepository ?: return
+        updates.forEach { delta ->
+            if (delta.characterId.isNotBlank() && (delta.energyDelta != 0 || delta.hungerDelta != 0)) {
+                repo.applyVitalDelta(
+                    campaignId = campaignId,
+                    characterId = delta.characterId,
+                    energyDelta = delta.energyDelta,
+                    satietyDelta = delta.hungerDelta
+                )
+            }
+        }
+    }
+
+    private suspend fun recordCombatResult(
+        campaign: Campaign,
+        participants: List<CharacterSheet>,
+        dm: DmTurnResult,
+        turnNumber: Long,
+        worldDay: Long
+    ) {
+        val repo = statusRepository ?: return
+        val rawOutcome = dm.combatState.outcome.trim()
+        val outcome = when {
+            rawOutcome.startsWith("vit", ignoreCase = true) -> "Vitória"
+            rawOutcome.startsWith("der", ignoreCase = true) -> "Derrota"
+            else -> "Empate"
+        }
+        val fighterName = participants.firstOrNull { it.id == campaign.activeCharacterId }?.fullName
+            ?: participants.firstOrNull()?.fullName
+            ?: "Jogador"
+        repo.appendCombatRecord(
+            campaignId = campaign.id,
+            characterName = fighterName,
+            enemyName = dm.combatState.enemyName.ifBlank { campaign.combatEnemyName }.ifBlank { "Oponente Desconhecido" },
+            enemyTitle = dm.combatState.enemyTitle.ifBlank { campaign.combatEnemyTitle },
+            enemyAffiliation = dm.combatState.enemyAffiliation.ifBlank { campaign.combatEnemyAffiliation },
+            enemyPowerTier = dm.combatState.enemyPowerTier.ifBlank { campaign.combatEnemyPowerTier },
+            outcome = outcome,
+            summary = dm.combatState.tacticalSummary.ifBlank { dm.historyDetails },
+            turnNumber = turnNumber,
+            worldDay = worldDay
+        )
     }
 
     // --- World Events Engine (Manual / Periodic News Coo Edition) ---
