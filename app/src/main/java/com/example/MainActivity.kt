@@ -1,5 +1,6 @@
 package com.example
 
+import androidx.compose.material3.Text
 import android.util.Log
 import android.os.Bundle
 import androidx.activity.ComponentActivity
