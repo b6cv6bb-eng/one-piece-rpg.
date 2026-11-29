@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
             previousHandler?.uncaughtException(thread, error)
         }
 
-        configureAppCheck(this, intent)
+        //configureAppCheck(this, intent)
 
         enableEdgeToEdge()
         setContent {
