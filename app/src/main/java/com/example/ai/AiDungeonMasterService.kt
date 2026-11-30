@@ -19,6 +19,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.random.Random
 
 data class CharacterDeltaResult(
     val characterId: String,
@@ -62,6 +63,19 @@ data class CombatUpdateResult(
     val outcome: String = ""
 )
 
+/** Última cena (e turno) de um OUTRO personagem da campanha, para o mundo ficar coerente. */
+data class OtherCharacterContext(
+    val characterId: String,
+    val lastTurn: Long,
+    val lastScene: String
+)
+
+data class CharacterSceneResult(
+    val characterId: String,
+    val narration: String,
+    val choices: List<String>
+)
+
 data class OpponentPreviewResult(
     val present: Boolean,
     val name: String,
@@ -102,7 +116,8 @@ data class DmTurnResult(
     val relationshipUpdates: List<RelationshipDeltaResult>,
     val combatState: CombatUpdateResult,
     val worldEconomicNews: NewsReportResult,
-    val opponentPreview: OpponentPreviewResult? = null
+    val opponentPreview: OpponentPreviewResult? = null,
+    val otherScenes: List<CharacterSceneResult> = emptyList()
 )
 
 data class WorldEngineResult(
@@ -229,9 +244,22 @@ class AiDungeonMasterService {
                         "experience" to Schema.integer(description = "Experiência de batalha estimada de 1 a 100 (100 = Luffy Gear 5, 10 = Alvida)."),
                         "note" to Schema.string(description = "Uma frase curta justificando a estimativa com base no que o anime/mangá mostra.")
                     )
+                ),
+                "otherScenes" to Schema.array(
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "characterId" to Schema.string(description = "ID exato (da ficha) do OUTRO personagem que recebe esta cena."),
+                            "narration" to Schema.string(description = "Cena deste personagem, do ponto de vista dele, em português do Brasil (1 a 2 parágrafos curtos)."),
+                            "choices" to Schema.array(
+                                items = Schema.string(),
+                                description = "4 escolhas PRÓPRIAS deste personagem, diferentes das do personagem em foco."
+                            )
+                        )
+                    ),
+                    description = "Cenas dos OUTROS participantes (que não estão em foco). Obrigatório na abertura; depois só os afetados."
                 )
             ),
-            optionalProperties = listOf("worldEconomicNews", "opponentPreview")
+            optionalProperties = listOf("worldEconomicNews", "opponentPreview", "otherScenes")
         )
     }
 
@@ -308,7 +336,9 @@ class AiDungeonMasterService {
         playerInput: String,
         isOpeningTurn: Boolean,
         isCombatAction: Boolean,
-        vitals: Map<String, CharacterVitals> = emptyMap()
+        vitals: Map<String, CharacterVitals> = emptyMap(),
+        focusLastScene: String = "",
+        otherContexts: List<OtherCharacterContext> = emptyList()
     ): Result<DmTurnResult> {
         return try {
             val prompt = buildTurnPrompt(
@@ -321,7 +351,9 @@ class AiDungeonMasterService {
                 playerInput = playerInput,
                 isOpeningTurn = isOpeningTurn,
                 isCombatAction = isCombatAction,
-                vitals = vitals
+                vitals = vitals,
+                focusLastScene = focusLastScene,
+                otherContexts = otherContexts
             )
             val response = withTimeout(TIMEOUT_MS) {
                 dmModel.generateContent(prompt)
@@ -373,7 +405,9 @@ class AiDungeonMasterService {
         playerInput: String,
         isOpeningTurn: Boolean,
         isCombatAction: Boolean,
-        vitals: Map<String, CharacterVitals> = emptyMap()
+        vitals: Map<String, CharacterVitals> = emptyMap(),
+        focusLastScene: String = "",
+        otherContexts: List<OtherCharacterContext> = emptyList()
     ): String = buildString {
         appendLine("=== CONTEXTO DA CAMPANHA ===")
         appendLine("Título: ${campaign.title}")
@@ -444,10 +478,49 @@ class AiDungeonMasterService {
             appendLine()
         }
 
+        val focusChar = activeCharacter
+        val otherChars = participants.filter { it.id != focusChar?.id }
+        if (focusChar != null && otherChars.isNotEmpty() && !isOpeningTurn) {
+            appendLine("=== MUNDO COMPARTILHADO: RELAÇÃO ENTRE OS PERSONAGENS ===")
+            appendLine("Todos vivem no MESMO mundo de One Piece e no mesmo calendário. Os outros continuam vivendo enquanto o personagem em foco age.")
+            otherChars.forEach { other ->
+                val relation = WorldLinks.relation(focusChar.currentLocation, other.currentLocation)
+                val anyAtSea = WorldLinks.isAtSea(focusChar.currentLocation) || WorldLinks.isAtSea(other.currentLocation)
+                val chance = WorldLinks.encounterChance(relation, anyAtSea)
+                val verdict = when {
+                    relation == WorldRelation.TOGETHER ->
+                        "JUNTOS: eles se veem e interagem; inclua ${other.firstName} em otherScenes"
+                    isCombatAction ->
+                        "durante o combate ninguém novo chega (sem sorteio de encontro)"
+                    chance == 0 ->
+                        "sem encontro físico possível agora (regiões distantes); rumores, notícias e cartazes de procurado ainda podem conectá-los"
+                    else -> {
+                        val roll = Random.nextInt(1, 101)
+                        if (roll <= chance) {
+                            "ENCONTRO PERMITIDO NESTE TURNO (sorteio $roll, chance $chance%): se for plausível, faça os caminhos se cruzarem, mova os envolvidos para o mesmo lugar com newLocation e inclua ${other.firstName} em otherScenes"
+                        } else {
+                            "SEM ENCONTRO neste turno (sorteio $roll, chance $chance%): não os reúna agora, mas o mundo pode conectá-los por rumores e sinais"
+                        }
+                    }
+                }
+                appendLine("- ${other.fullName} (ID=${other.id}) em '${other.currentLocation}', ${WorldLinks.describe(relation)}. $verdict.")
+                otherContexts.firstOrNull { it.characterId == other.id }?.let { ctx ->
+                    appendLine("  Última cena dele(a) (T${ctx.lastTurn}): ${ctx.lastScene}")
+                }
+            }
+            appendLine()
+        }
+
+        if (focusLastScene.isNotBlank()) {
+            appendLine("=== ÚLTIMA CENA DO PERSONAGEM EM FOCO (dê continuidade a ela) ===")
+            appendLine(focusLastScene)
+            appendLine()
+        }
+
         appendLine("=== INSTRUÇÃO DO TURNO ===")
         when {
             isOpeningTurn -> {
-                appendLine("INÍCIO DA AVENTURA: Crie a cena inicial detalhada para os personagens participantes em suas respectivas ilhas de nascimento/localização inicial, respeitando o período escolhido e o cânone de One Piece. Se estiverem em mares ou ilhas diferentes, narre brevemente a situação inicial de cada um sem teleportá-los juntos; estabeleça ganchos narrativos naturais e apresente opções claras de ação para o personagem em foco (${activeCharacter?.fullName ?: "grupo"}).")
+                appendLine("INÍCIO DA AVENTURA: Crie a cena inicial detalhada para os personagens participantes em suas respectivas ilhas de nascimento/localização inicial, respeitando o período escolhido e o cânone de One Piece. Se estiverem em mares ou ilhas diferentes, narre brevemente a situação inicial de cada um sem teleportá-los juntos; estabeleça ganchos narrativos naturais e apresente opções claras de ação para o personagem em foco (${activeCharacter?.fullName ?: "grupo"}). Cada personagem tem a sua própria cena: em narration e choices escreva SOMENTE a cena do personagem em foco e, em otherScenes, escreva uma cena própria e escolhas próprias para CADA um dos outros participantes (use o ID exato da ficha).")
             }
             isCombatAction -> {
                 appendLine(rollDiceInstruction())
@@ -575,6 +648,19 @@ class AiDungeonMasterService {
             playerTriggered = newsObj.optBoolean("playerTriggered", true)
         )
 
+        val scenesArr = obj.optJSONArray("otherScenes") ?: JSONArray()
+        val otherScenes = (0 until scenesArr.length()).mapNotNull { i ->
+            val sc = scenesArr.optJSONObject(i) ?: return@mapNotNull null
+            val sceneCharId = sc.optString("characterId")
+            val sceneText = sc.optString("narration")
+            if (sceneCharId.isBlank() || sceneText.isBlank()) return@mapNotNull null
+            val sceneChoicesArr = sc.optJSONArray("choices") ?: JSONArray()
+            val sceneChoices = (0 until sceneChoicesArr.length()).mapNotNull { j ->
+                sceneChoicesArr.optString(j).takeIf { it.isNotBlank() }
+            }
+            CharacterSceneResult(sceneCharId, sceneText, sceneChoices)
+        }
+
         val previewObj = obj.optJSONObject("opponentPreview")
         val opponentPreview = if (previewObj != null && previewObj.optBoolean("present", false)) {
             OpponentPreviewResult(
@@ -609,7 +695,8 @@ class AiDungeonMasterService {
             relationshipUpdates = relUpdates,
             combatState = combatState,
             worldEconomicNews = newsResult,
-            opponentPreview = opponentPreview
+            opponentPreview = opponentPreview,
+            otherScenes = otherScenes
         )
     }
 
@@ -669,6 +756,8 @@ REGRAS INVIOLÁVEIS DE FIDELIDADE AO UNIVERSO DE ONE PIECE:
 11. FIM DE COMBATE: No turno em que o combate TERMINA (combatActive = false), preencha combatState.combatOutcome com 'Vitória' (inimigo derrotado), 'Derrota' (personagem derrotado ou capturado) ou 'Empate' (fuga ou luta interrompida/incompleta). Nos outros turnos deixe vazio.
 12. OPONENTE À VISTA: Quando um oponente de destaque (canônico ou original) estiver por perto, for avistado, estiver prestes a ser enfrentado ou em combate com o grupo, preencha opponentPreview com present = true e estatísticas ESTIMADAS de 1 a 100 com base no anime/mangá (100 = Luffy Gear 5, o topo absoluto da série; 10 = Alvida, ameaça mínima). Estime apenas pelo que o anime/mangá mostra do oponente (feitos, lutas, habilidades), sem comparar com os personagens criados pelo jogador, cujos status o próprio jogador define. Para oponentes originais criados na história, estime pelo nível de poder deles na mesma escala. Justifique em uma frase na nota. Repita o campo a cada turno enquanto o oponente estiver por perto; quando ele não estiver mais por perto, omita o campo.
 13. EVOLUÇÃO: Os personagens evoluem lentamente com lutas difíceis, treino e jornada. Use strengthGain, speedGain, enduranceGain, intelligenceGain e experienceGain em characterUpdates (0 a 2 pontos por atributo; na grande maioria dos turnos tudo 0) apenas quando houver motivo claro: treino real, luta difícil, descoberta importante ou sobrevivência a um grande perigo. Nunca conceda saltos de poder. Explique a evolução em skillProgressNote. O app já soma experiência automaticamente ao fim das lutas e a cada 10 turnos de jornada, então não duplique isso.
+14. UMA HISTÓRIA POR PERSONAGEM: Cada personagem tem a sua própria narrativa e as suas próprias escolhas. narration, speakerName e choices valem SOMENTE para o personagem em foco neste turno. Para os outros participantes use otherScenes (com o ID exato da ficha): no turno de abertura inclua TODOS; nos demais turnos inclua apenas os que foram afetados pela cena (estão no mesmo lugar ou foram alcançados por um evento), com uma cena curta do ponto de vista deles e escolhas próprias; omita os que não foram afetados. As escolhas de cada personagem devem ser diferentes entre si e combinar com a localização, a situação e a ficha dele.
+15. MUNDO COMPARTILHADO: Todos os personagens da campanha vivem no MESMO mundo de One Piece e no mesmo calendário (Dia Mundial). Respeite a seção RELAÇÃO ENTRE OS PERSONAGENS, incluindo o sorteio de encontro: só reúna personagens quando o encontro for permitido ou eles já estiverem juntos, e nunca force um encontro que o sorteio não permitiu. Quando houver encontro, mude newLocation dos envolvidos para o mesmo lugar e use otherScenes para que cada um veja a cena do seu ponto de vista. Mesmo sem encontro, o mundo pode se conectar por rumores, notícias, cartazes de procurado, navios vistos ao longe e consequências das ações de um que chegam ao outro. Quando um personagem voltar a ser o foco depois de vários turnos dos outros, narre brevemente o que aconteceu com ele nesse intervalo, de forma coerente com o mundo.
 """
 
 private const val WORLD_ENGINE_SYSTEM_PROMPT = """
