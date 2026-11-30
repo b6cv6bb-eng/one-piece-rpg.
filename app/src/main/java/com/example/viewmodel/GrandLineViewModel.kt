@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.AiDungeonMasterService
 import com.example.ai.CharacterDeltaResult
 import com.example.ai.DmTurnResult
+import com.example.ai.OtherCharacterContext
 import com.example.data.CharacterGrowth
 import com.example.data.CharacterVitals
 import com.example.data.CombatRecord
@@ -336,6 +337,22 @@ class GrandLineViewModel(
         val recentHistory = (historyState.value as? DataUiState.Success)?.data ?: emptyList()
         val recentNews = (newsState.value as? DataUiState.Success)?.data ?: emptyList()
         val vitals = (vitalsState.value as? DataUiState.Success)?.data ?: emptyMap()
+        val allMessages = (messagesState.value as? DataUiState.Success)?.data ?: emptyList()
+        val focusLastScene = allMessages
+            .lastOrNull { m ->
+                m.role != "player" && m.consequenceBadge != "Ação Tática" &&
+                    (m.visibleTo.isEmpty() || (activeChar != null && activeChar.id in m.visibleTo))
+            }
+            ?.content?.take(1500) ?: ""
+        val otherContexts = participants
+            .filter { it.id != activeChar?.id }
+            .mapNotNull { other ->
+                val last = allMessages.lastOrNull { m ->
+                    m.role != "player" && m.consequenceBadge != "Ação Tática" &&
+                        (m.visibleTo.isEmpty() || other.id in m.visibleTo)
+                }
+                last?.let { OtherCharacterContext(other.id, it.turnNumber, it.content.take(500)) }
+            }
 
         viewModelScope.launch {
             _aiBusy.value = true
@@ -348,7 +365,8 @@ class GrandLineViewModel(
                     content = trimmed,
                     choices = emptyList(),
                     consequenceBadge = if (isCombatAction) "Ação Tática" else "Escolha",
-                    turnNumber = campaign.turnCount + 1
+                    turnNumber = campaign.turnCount + 1,
+                    visibleTo = listOfNotNull(activeChar?.id)
                 )
 
                 val aiResult = aiService.runDungeonMasterTurn(
@@ -361,7 +379,9 @@ class GrandLineViewModel(
                     playerInput = trimmed,
                     isOpeningTurn = false,
                     isCombatAction = isCombatAction,
-                    vitals = vitals
+                    vitals = vitals,
+                    focusLastScene = focusLastScene,
+                    otherContexts = otherContexts
                 )
 
                 aiResult.onSuccess { dm ->
@@ -388,7 +408,21 @@ class GrandLineViewModel(
         val nextTurn = campaign.turnCount + 1
         val nextWorldDay = (campaign.worldDay + dm.daysElapsed).coerceAtLeast(1L)
 
-        // 1. Append narration entry
+        // 1. Append narration entries (uma história por personagem)
+        val focusId = participants.firstOrNull { it.id == campaign.activeCharacterId }?.id
+            ?: participants.firstOrNull()?.id
+        val scenes = dm.otherScenes
+            .filter { s -> s.characterId != focusId && participants.any { it.id == s.characterId } }
+            .distinctBy { it.characterId }
+        val sceneIds = scenes.map { it.characterId }.toSet()
+        val isOpeningTurn = campaign.turnCount == 0L
+        // Na abertura, quem não recebeu cena própria vê a cena do personagem em foco (nunca fica em branco)
+        val focusVisibleTo = buildList {
+            if (focusId != null) add(focusId)
+            if (isOpeningTurn) {
+                participants.forEach { p -> if (p.id != focusId && p.id !in sceneIds) add(p.id) }
+            }
+        }
         repository.appendAdventureMessage(
             campaignId = campaign.id,
             role = if (dm.combatState.combatActive) "combat" else "narrator",
@@ -396,8 +430,21 @@ class GrandLineViewModel(
             content = dm.narration,
             choices = dm.choices,
             consequenceBadge = dm.consequenceBadge,
-            turnNumber = nextTurn
+            turnNumber = nextTurn,
+            visibleTo = focusVisibleTo
         )
+        scenes.forEach { scene ->
+            repository.appendAdventureMessage(
+                campaignId = campaign.id,
+                role = "narrator",
+                speakerName = dm.speakerName.ifBlank { "Mestre da Grand Line" },
+                content = scene.narration,
+                choices = scene.choices.take(8),
+                consequenceBadge = "",
+                turnNumber = nextTurn,
+                visibleTo = listOf(scene.characterId)
+            )
+        }
 
         // 2. Apply character updates (location, health, status, bounty posters, inventory, achievements)
         applyCharacterDeltas(participants, dm.characterUpdates, nextWorldDay)
